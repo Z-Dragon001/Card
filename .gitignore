@@ -1,0 +1,29 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.env
+.env.*
+!.env.example
+
+# Business data and runtime state must never enter source control.
+data/*.xlsx
+data/*.xls
+data/*.csv
+data/*.tsv
+data/*.db
+data/*.db-*
+data/snapshots/
+
+# Local development and analysis artifacts.
+.codex_tmp/
+.agents/
+.idea/
+.vscode/
+*.log
+*.tmp
+Thumbs.db
+.DS_Store

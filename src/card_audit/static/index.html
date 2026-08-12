@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="海关制卡智能辅助审核系统" />
+    <title>制卡智能辅助审核</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">关</span>
+          <div><strong>制卡智审</strong><small>辅助审核工作台</small></div>
+        </div>
+        <nav aria-label="主导航">
+          <button class="nav-item active" data-view="single"><span>01</span>单笔审核</button>
+          <button class="nav-item" data-view="batch"><span>02</span>批量审核</button>
+          <button class="nav-item" data-view="rules"><span>03</span>规则清单</button>
+        </nav>
+        <section class="source-card" aria-live="polite">
+          <div class="source-title"><span id="sourceDot" class="status-dot"></span>数据源状态</div>
+          <strong id="sourceStatus">正在检查</strong>
+          <span id="sourceDetail">连接 Excel 数据源…</span>
+          <button id="refreshSource" class="text-button">重新读取数据源</button>
+        </section>
+        <footer>规则主判 · 人工终审<br /><span id="versionText">版本 0.1.0</span></footer>
+      </aside>
+
+      <main>
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">CUSTOMS CARD REVIEW</p>
+            <h1 id="pageTitle">单笔审核</h1>
+          </div>
+          <div class="top-actions">
+            <span class="offline-chip">内网就绪</span>
+            <span class="reviewer">审核人员</span>
+          </div>
+        </header>
+
+        <section id="singleView" class="view active">
+          <div class="stats" id="stats">
+            <article><span>数据总量</span><strong id="statTotal">—</strong><small>当前 Excel</small></article>
+            <article><span>当前申请</span><strong id="statCurrent">未选择</strong><small>单笔完整流程</small></article>
+            <article><span>规则数量</span><strong>15</strong><small>版本化执行</small></article>
+            <article><span>最终权限</span><strong>人工</strong><small>系统仅提供建议</small></article>
+          </div>
+
+          <div class="workspace-grid">
+            <section class="panel application-panel">
+              <div class="panel-head">
+                <div><h2>申请单</h2><p>从只读 Excel 数据源选择</p></div>
+                <span id="listCount" class="count-pill">0 条</span>
+              </div>
+              <div class="search-row">
+                <input id="searchInput" type="search" placeholder="申请单号 / 企业名称 / 信用代码" aria-label="搜索申请单" />
+                <button id="searchButton" class="icon-button" aria-label="搜索">查</button>
+              </div>
+              <div id="applicationList" class="application-list"></div>
+            </section>
+
+            <section class="panel detail-panel">
+              <div id="emptyDetail" class="empty-state">
+                <div class="empty-symbol">审</div>
+                <h2>选择一条申请开始审核</h2>
+                <p>系统会依次展示经办人、单位、操作员信息，并执行完整风险核验。</p>
+              </div>
+              <div id="applicationDetail" class="hidden">
+                <div class="detail-heading">
+                  <div>
+                    <p id="detailNo" class="eyebrow"></p>
+                    <h2 id="detailCompany"></h2>
+                    <div id="detailMeta" class="meta-row"></div>
+                  </div>
+                  <button id="runAudit" class="primary-button">开始完整审核</button>
+                </div>
+                <div class="stepper" role="tablist">
+                  <button class="step active" data-step="agent"><b>1</b><span>经办人核验</span></button>
+                  <button class="step" data-step="company"><b>2</b><span>单位核验</span></button>
+                  <button class="step" data-step="operator"><b>3</b><span>操作员核验</span></button>
+                  <button class="step" data-step="finish"><b>4</b><span>综合办结</span></button>
+                </div>
+                <div id="stepContent" class="step-content"></div>
+                <div id="auditResult" class="audit-result hidden"></div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="batchView" class="view">
+          <div class="batch-hero">
+            <div><p class="eyebrow">BATCH REVIEW</p><h2>批量生成风险审核结果</h2><p>批量任务逐笔调用与单笔审核完全相同的规则和证据链。</p></div>
+            <button id="startBatch" class="primary-button">审核已选择的 <span id="selectedCount">0</span> 条</button>
+          </div>
+          <div class="batch-grid">
+            <section class="panel">
+              <div class="panel-head"><div><h2>选择申请</h2><p>勾选需要批量审核的记录</p></div><button id="selectAll" class="text-button">全选当前页</button></div>
+              <div id="batchApplicationList" class="batch-list"></div>
+            </section>
+            <section class="panel">
+              <div class="panel-head"><div><h2>任务记录</h2><p>可查看进度和高风险数量</p></div><button id="reloadJobs" class="text-button">刷新</button></div>
+              <div id="batchJobs" class="job-list"></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="rulesView" class="view">
+          <div class="rules-hero"><p class="eyebrow">AUDIT RULEBOOK</p><h2>风险规则与数据可用性</h2><p>规则结论与模型摘要分离；缺少数据时明确显示“未核验”。</p></div>
+          <div id="rulesGrid" class="rules-grid"></div>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>
+

@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
+
+from card_audit.models import (
+    BatchAuditRequest,
+    HumanDecisionRequest,
+    SingleAuditRequest,
+)
+
+
+router = APIRouter(prefix="/api")
+
+
+def _services(request: Request):
+    return request.app.state.data_source, request.app.state.audit_service, request.app.state.store
+
+
+@router.get("/health")
+def health(request: Request):
+    data_source, _, _ = _services(request)
+    info = data_source.info()
+    return {
+        "status": "ok" if info.available else "degraded",
+        "app": request.app.title,
+        "version": request.app.version,
+        "data_source": info,
+    }
+
+
+@router.post("/data-source/refresh")
+def refresh_data_source(request: Request):
+    data_source, audit_service, _ = _services(request)
+    try:
+        info = data_source.refresh(force=True)
+        audit_service.invalidate_index()
+        return info
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/applications")
+def list_applications(
+    request: Request,
+    query: str = "",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=500),
+):
+    data_source, _, _ = _services(request)
+    try:
+        items, total = data_source.list_applications(query, page, page_size)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Excel 数据源尚未配置") from exc
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/applications/{application_no}")
+def get_application(application_no: str, request: Request):
+    data_source, _, _ = _services(request)
+    try:
+        return data_source.get_application(application_no)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Excel 数据源尚未配置") from exc
+
+
+@router.post("/audits/single")
+def audit_single(payload: SingleAuditRequest, request: Request):
+    _, audit_service, _ = _services(request)
+    try:
+        return audit_service.audit_single(payload)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Excel 数据源尚未配置") from exc
+
+
+@router.get("/audits")
+def recent_audits(request: Request, limit: int = Query(default=50, ge=1, le=500)):
+    _, _, store = _services(request)
+    return {"items": store.recent_audits(limit)}
+
+
+@router.get("/audits/{audit_id}")
+def get_audit(audit_id: str, request: Request):
+    _, _, store = _services(request)
+    result = store.get_audit(audit_id)
+    if not result:
+        raise HTTPException(status_code=404, detail="审核结果不存在")
+    return {
+        "result": result,
+        "decisions": store.get_decisions(audit_id),
+    }
+
+
+@router.post("/audits/{audit_id}/decision")
+def save_decision(audit_id: str, payload: HumanDecisionRequest, request: Request):
+    _, _, store = _services(request)
+    if not store.get_audit(audit_id):
+        raise HTTPException(status_code=404, detail="审核结果不存在")
+    allowed = {"无异常", "进一步核查", "退回补充材料"}
+    if payload.decision not in allowed:
+        raise HTTPException(status_code=422, detail=f"人工结论必须为：{'、'.join(sorted(allowed))}")
+    return store.save_decision(
+        audit_id, payload.decision, payload.comment, payload.reviewer
+    )
+
+
+@router.post("/audits/batch", status_code=202)
+def create_batch(
+    payload: BatchAuditRequest,
+    background_tasks: BackgroundTasks,
+    request: Request,
+):
+    _, audit_service, _ = _services(request)
+    settings = request.app.state.settings
+    application_nos = list(dict.fromkeys(payload.application_nos))
+    if len(application_nos) > settings.batch_max_records:
+        raise HTTPException(
+            status_code=422,
+            detail=f"单次批量审核最多 {settings.batch_max_records} 条",
+        )
+    payload.application_nos = application_nos
+    job = audit_service.create_batch(payload)
+    background_tasks.add_task(audit_service.run_batch, job.job_id, payload)
+    return job
+
+
+@router.get("/audit-jobs")
+def list_batch_jobs(request: Request, limit: int = Query(default=20, ge=1, le=100)):
+    _, _, store = _services(request)
+    return {"items": store.list_batches(limit)}
+
+
+@router.get("/audit-jobs/{job_id}")
+def get_batch_job(job_id: str, request: Request):
+    _, _, store = _services(request)
+    job = store.get_batch(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="批量任务不存在")
+    audits = [store.get_audit(audit_id) for audit_id in job.audit_ids]
+    return {"job": job, "audits": [item for item in audits if item]}
+
+
+@router.get("/rules")
+def list_rules(request: Request):
+    _, audit_service, _ = _services(request)
+    return audit_service.rule_engine.rule_set
+

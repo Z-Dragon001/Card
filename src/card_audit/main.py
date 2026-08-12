@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from card_audit.api import router
+from card_audit.audit_service import AuditService
+from card_audit.config import Settings, get_settings
+from card_audit.data_sources import build_data_source
+from card_audit.providers import build_enterprise_provider, build_llm_provider
+from card_audit.rules import RuleEngine
+from card_audit.store import AuditStore
+
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = PACKAGE_DIR / "static"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        try:
+            app.state.data_source.refresh()
+        except (OSError, ValueError):
+            # Health endpoint and UI expose the actionable source error.
+            pass
+        yield
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        description="Excel只读、规则可审计、模型可替换的制卡辅助审核系统",
+        lifespan=lifespan,
+    )
+    data_source = build_data_source(settings)
+    store = AuditStore(settings.system_db_path)
+    audit_service = AuditService(
+        data_source=data_source,
+        rule_engine=RuleEngine(settings.rule_config_path),
+        enterprise_provider=build_enterprise_provider(settings),
+        llm_provider=build_llm_provider(settings),
+        store=store,
+        batch_max_workers=settings.batch_max_workers,
+    )
+    app.state.settings = settings
+    app.state.data_source = data_source
+    app.state.store = store
+    app.state.audit_service = audit_service
+    app.include_router(router)
+
+    @app.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
+    app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(STATIC_DIR / "index.html")
+
+    return app
+
+
+def run() -> None:
+    settings = get_settings()
+    uvicorn.run(
+        create_app(settings),
+        host=settings.host,
+        port=settings.port,
+        reload=False,
+    )
+
+
+if __name__ == "__main__":
+    run()
