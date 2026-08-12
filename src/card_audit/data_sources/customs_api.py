@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import httpx
 
@@ -89,7 +89,13 @@ class CustomsApiApplicationDataSource:
             raise RuntimeError("电子口岸数据 API 不可用")
 
     def list_applications(
-        self, query: str = "", page: int = 1, page_size: int = 50
+        self,
+        query: str = "",
+        page: int = 1,
+        page_size: int = 50,
+        application_status: str = "",
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> tuple[list[ApplicationRecord], int]:
         self._ensure_loaded()
         query = text(query).lower()
@@ -101,6 +107,21 @@ class CustomsApiApplicationDataSource:
                 if query in record.application_no.lower()
                 or query in record.company_name.lower()
                 or query in record.unified_social_credit_code.lower()
+            ]
+        if application_status:
+            records = [
+                record for record in records
+                if record.application_status == application_status
+            ]
+        if date_from:
+            records = [
+                record for record in records
+                if record.application_time and record.application_time.date() >= date_from
+            ]
+        if date_to:
+            records = [
+                record for record in records
+                if record.application_time and record.application_time.date() <= date_to
             ]
         start = (page - 1) * page_size
         return [item.model_copy(deep=True) for item in records[start : start + page_size]], len(records)
@@ -118,4 +139,3 @@ class CustomsApiApplicationDataSource:
     def get_all_for_analysis(self) -> list[ApplicationRecord]:
         self._ensure_loaded()
         return [item.model_copy(deep=True) for item in self._records]
-

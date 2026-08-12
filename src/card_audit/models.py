@@ -22,6 +22,12 @@ class RuleStatus(StrEnum):
     ERROR = "ERROR"
 
 
+class AuditStage(StrEnum):
+    AGENT = "AGENT"
+    COMPANY = "COMPANY"
+    OPERATOR = "OPERATOR"
+
+
 class ApplicationRecord(BaseModel):
     record_id: str
     application_no: str
@@ -99,9 +105,23 @@ class AuditSummary(BaseModel):
     generated_by: str = "rules"
 
 
+class AuditStageResult(BaseModel):
+    stage: AuditStage
+    stage_name: str
+    risk_level: RiskLevel
+    opinion: str
+    rule_ids: list[str] = Field(default_factory=list)
+    hit_rule_ids: list[str] = Field(default_factory=list)
+    missing_rule_ids: list[str] = Field(default_factory=list)
+
+
 class AuditResult(BaseModel):
     audit_id: str
     application_no: str
+    company_name: str = ""
+    unified_social_credit_code: str = ""
+    application_time: datetime | None = None
+    application_status: str = ""
     record_id: str
     source_version: str
     source_row: int
@@ -109,6 +129,7 @@ class AuditResult(BaseModel):
     rule_results: list[RuleResult]
     enterprise_check: EnterpriseCheck
     summary: AuditSummary
+    stage_results: list[AuditStageResult] = Field(default_factory=list)
     created_at: datetime
     rule_set_version: str
 

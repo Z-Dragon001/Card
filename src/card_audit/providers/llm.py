@@ -30,6 +30,13 @@ class LLMProvider(Protocol):
 def deterministic_summary(
     rule_results: list[RuleResult], risk_level: RiskLevel
 ) -> AuditSummary:
+    risk_names = {
+        RiskLevel.HIGH: "高风险",
+        RiskLevel.MEDIUM_HIGH: "较高风险",
+        RiskLevel.LOW: "低风险提醒",
+        RiskLevel.NONE: "无明显风险",
+        RiskLevel.UNKNOWN: "未核验或信息不足",
+    }
     hits = [result for result in rule_results if result.status == RuleStatus.HIT]
     missing = [
         result.rule_name
@@ -37,7 +44,7 @@ def deterministic_summary(
         if result.status in {RuleStatus.NOT_EVALUATED, RuleStatus.ERROR}
     ]
     if hits:
-        risk_summary = f"命中{len(hits)}项风险规则，最高风险等级为{risk_level.value}。"
+        risk_summary = f"命中{len(hits)}项风险规则，最高风险等级为{risk_names[risk_level]}。"
     elif missing:
         risk_summary = "已执行规则暂未发现异常，但存在未完成的核验项。"
     else:
@@ -161,4 +168,3 @@ def build_llm_provider(settings: Settings) -> LLMProvider:
             settings.llm_allow_raw_pii,
         )
     return DisabledLLMProvider()
-

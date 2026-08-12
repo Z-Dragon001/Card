@@ -42,30 +42,40 @@
 
         <section id="singleView" class="view active">
           <div class="stats" id="stats">
-            <article><span>数据总量</span><strong id="statTotal">—</strong><small>当前 Excel</small></article>
-            <article><span>当前申请</span><strong id="statCurrent">未选择</strong><small>单笔完整流程</small></article>
+            <article><span>数据总量</span><strong id="statTotal">—</strong><small>当前业务数据源</small></article>
+            <article><span>历史审核</span><strong id="statHistory">0</strong><small>按申请单保留最新记录</small></article>
             <article><span>规则数量</span><strong>15</strong><small>版本化执行</small></article>
             <article><span>最终权限</span><strong>人工</strong><small>系统仅提供建议</small></article>
           </div>
 
           <div class="workspace-grid">
-            <section class="panel application-panel">
+            <section class="panel history-panel">
               <div class="panel-head">
-                <div><h2>申请单</h2><p>从只读 Excel 数据源选择</p></div>
-                <span id="listCount" class="count-pill">0 条</span>
+                <div><h2>历史审核记录</h2><p>按申请单号或公司名称查询</p></div>
+                <span id="historyCount" class="count-pill">0 条</span>
               </div>
               <div class="search-row">
-                <input id="searchInput" type="search" placeholder="申请单号 / 企业名称 / 信用代码" aria-label="搜索申请单" />
-                <button id="searchButton" class="icon-button" aria-label="搜索">查</button>
+                <input id="historySearchInput" type="search" placeholder="申请单号 / 公司名称" aria-label="搜索历史审核记录" />
+                <button id="historySearchButton" class="icon-button" aria-label="搜索">查</button>
               </div>
-              <div id="applicationList" class="application-list"></div>
+              <div id="historyList" class="application-list"></div>
             </section>
 
             <section class="panel detail-panel">
+              <form id="singleAuditForm" class="audit-entry">
+                <div>
+                  <label for="applicationNoInput">申请单号</label>
+                  <p>输入申请单号后，系统自动获取全部信息并完成三个环节的审核。</p>
+                </div>
+                <div class="audit-entry-controls">
+                  <input id="applicationNoInput" autocomplete="off" placeholder="请输入完整申请单号" required />
+                  <button id="runAudit" class="primary-button" type="submit">开始审核</button>
+                </div>
+              </form>
               <div id="emptyDetail" class="empty-state">
                 <div class="empty-symbol">审</div>
-                <h2>选择一条申请开始审核</h2>
-                <p>系统会依次展示经办人、单位、操作员信息，并执行完整风险核验。</p>
+                <h2>输入申请单号开始审核</h2>
+                <p>也可以从左侧选择一条历史记录，查看当时的三阶段风险等级、审核意见和依据。</p>
               </div>
               <div id="applicationDetail" class="hidden">
                 <div class="detail-heading">
@@ -74,16 +84,9 @@
                     <h2 id="detailCompany"></h2>
                     <div id="detailMeta" class="meta-row"></div>
                   </div>
-                  <button id="runAudit" class="primary-button">开始完整审核</button>
+                  <button id="rerunAudit" class="secondary-button" type="button">重新审核</button>
                 </div>
-                <div class="stepper" role="tablist">
-                  <button class="step active" data-step="agent"><b>1</b><span>经办人核验</span></button>
-                  <button class="step" data-step="company"><b>2</b><span>单位核验</span></button>
-                  <button class="step" data-step="operator"><b>3</b><span>操作员核验</span></button>
-                  <button class="step" data-step="finish"><b>4</b><span>综合办结</span></button>
-                </div>
-                <div id="stepContent" class="step-content"></div>
-                <div id="auditResult" class="audit-result hidden"></div>
+                <div id="auditResult" class="audit-result"></div>
               </div>
             </section>
           </div>
@@ -91,12 +94,21 @@
 
         <section id="batchView" class="view">
           <div class="batch-hero">
-            <div><p class="eyebrow">BATCH REVIEW</p><h2>批量生成风险审核结果</h2><p>批量任务逐笔调用与单笔审核完全相同的规则和证据链。</p></div>
+            <div><p class="eyebrow">BATCH REVIEW</p><h2>批量生成三阶段审核结果</h2><p>按申请日期和状态筛选，逐笔执行与单笔审核相同的规则。</p></div>
             <button id="startBatch" class="primary-button">审核已选择的 <span id="selectedCount">0</span> 条</button>
           </div>
+          <section class="panel batch-filter-panel">
+            <div class="batch-filters">
+              <label>申请日期起<input id="batchDateFrom" type="date" /></label>
+              <label>申请日期止<input id="batchDateTo" type="date" /></label>
+              <label>申请单状态<select id="batchStatus"><option value="">全部状态</option></select></label>
+              <label>关键词<input id="batchQuery" placeholder="申请单号 / 公司名称" /></label>
+              <button id="applyBatchFilters" class="secondary-button" type="button">筛选</button>
+            </div>
+          </section>
           <div class="batch-grid">
             <section class="panel">
-              <div class="panel-head"><div><h2>选择申请</h2><p>勾选需要批量审核的记录</p></div><button id="selectAll" class="text-button">全选当前页</button></div>
+              <div class="panel-head"><div><h2>选择申请</h2><p id="batchFilterSummary">请选择需要审核的记录</p></div><button id="selectAll" class="text-button">全选当前结果</button></div>
               <div id="batchApplicationList" class="batch-list"></div>
             </section>
             <section class="panel">
@@ -104,6 +116,15 @@
               <div id="batchJobs" class="job-list"></div>
             </section>
           </div>
+          <section id="batchResultsPanel" class="panel batch-results-panel hidden">
+            <div class="panel-head"><div><h2>批量审核结果</h2><p>风险颜色图标与文字同时展示</p></div></div>
+            <div class="table-scroll">
+              <table class="batch-results-table">
+                <thead><tr><th>申请信息</th><th>经办人级别</th><th>经办人意见</th><th>公司级别</th><th>公司意见</th><th>操作员级别</th><th>操作员意见</th></tr></thead>
+                <tbody id="batchResultsBody"></tbody>
+              </table>
+            </div>
+          </section>
         </section>
 
         <section id="rulesView" class="view">
@@ -116,4 +137,3 @@
     <script src="/assets/app.js" defer></script>
   </body>
 </html>
-

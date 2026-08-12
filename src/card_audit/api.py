@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 
 from card_audit.models import (
@@ -45,10 +47,15 @@ def list_applications(
     query: str = "",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=500),
+    application_status: str = "",
+    date_from: date | None = None,
+    date_to: date | None = None,
 ):
     data_source, _, _ = _services(request)
     try:
-        items, total = data_source.list_applications(query, page, page_size)
+        items, total = data_source.list_applications(
+            query, page, page_size, application_status, date_from, date_to
+        )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail="Excel 数据源尚未配置") from exc
     return {"items": items, "total": total, "page": page, "page_size": page_size}
@@ -80,6 +87,39 @@ def audit_single(payload: SingleAuditRequest, request: Request):
 def recent_audits(request: Request, limit: int = Query(default=50, ge=1, le=500)):
     _, _, store = _services(request)
     return {"items": store.recent_audits(limit)}
+
+
+@router.get("/audits/history/search")
+def search_audit_history(
+    request: Request,
+    query: str = "",
+    risk_level: str = "",
+    application_status: str = "",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=200),
+    latest_only: bool = True,
+):
+    _, _, store = _services(request)
+    items, total = store.search_audits(
+        query=query,
+        risk_level=risk_level,
+        application_status=application_status,
+        date_from=date_from.isoformat() if date_from else "",
+        date_to=date_to.isoformat() if date_to else "",
+        page=page,
+        page_size=page_size,
+        latest_only=latest_only,
+    )
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/audits/by-application/{application_no}")
+def audit_versions(application_no: str, request: Request):
+    _, _, store = _services(request)
+    items = store.list_audit_versions(application_no)
+    return {"items": items, "total": len(items)}
 
 
 @router.get("/audits/{audit_id}")
@@ -147,4 +187,3 @@ def get_batch_job(job_id: str, request: Request):
 def list_rules(request: Request):
     _, audit_service, _ = _services(request)
     return audit_service.rule_engine.rule_set
-

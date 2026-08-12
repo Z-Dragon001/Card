@@ -5,7 +5,7 @@ import io
 import shutil
 import threading
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -204,7 +204,13 @@ class ExcelApplicationDataSource:
             return self._info.model_copy(deep=True)
 
     def list_applications(
-        self, query: str = "", page: int = 1, page_size: int = 50
+        self,
+        query: str = "",
+        page: int = 1,
+        page_size: int = 50,
+        application_status: str = "",
+        date_from: date | None = None,
+        date_to: date | None = None,
     ) -> tuple[list[ApplicationRecord], int]:
         self._ensure_loaded()
         query_text = text(query).lower()
@@ -219,6 +225,24 @@ class ExcelApplicationDataSource:
                     or query_text in record.unified_social_credit_code.lower()
                     or query_text in record.agent_name.lower()
                     or query_text in record.operator_name.lower()
+                ]
+            if application_status:
+                records = [
+                    record
+                    for record in records
+                    if record.application_status == application_status
+                ]
+            if date_from:
+                records = [
+                    record
+                    for record in records
+                    if record.application_time and record.application_time.date() >= date_from
+                ]
+            if date_to:
+                records = [
+                    record
+                    for record in records
+                    if record.application_time and record.application_time.date() <= date_to
                 ]
             total = len(records)
             start = max(page - 1, 0) * page_size

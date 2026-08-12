@@ -1,10 +1,10 @@
 const state = {
-  applications: [],
-  current: null,
   audit: null,
-  selected: new Set(),
-  rules: [],
+  applications: [],
+  history: [],
   jobs: [],
+  rules: [],
+  selected: new Set(),
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -21,8 +21,8 @@ function escapeHtml(value) {
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -39,17 +39,35 @@ function toast(message) {
   toast.timer = setTimeout(() => element.classList.remove("show"), 2800);
 }
 
-function field(label, value, wide = false) {
-  return `<div class="field ${wide ? "wide" : ""}"><label>${escapeHtml(label)}</label><span>${escapeHtml(value || "未提供")}</span></div>`;
+function riskText(level) {
+  return ({
+    HIGH: "高风险",
+    MEDIUM_HIGH: "较高风险",
+    LOW: "低风险提醒",
+    NONE: "无明显风险",
+    UNKNOWN: "未核验或信息不足",
+  })[level] || level || "未核验或信息不足";
+}
+
+function riskIndicator(level, compact = false) {
+  const safeLevel = ["HIGH", "MEDIUM_HIGH", "LOW", "NONE", "UNKNOWN"].includes(level) ? level : "UNKNOWN";
+  return `<span class="risk-indicator risk-${safeLevel} ${compact ? "compact" : ""}"><i aria-hidden="true"></i>${escapeHtml(riskText(safeLevel))}</span>`;
+}
+
+function statusText(status) {
+  return ({ HIT: "命中", NOT_HIT: "未命中", NOT_EVALUATED: "未核验", ERROR: "执行异常" })[status] || status;
+}
+
+function formatDate(value) {
+  return value ? new Date(value).toLocaleString("zh-CN") : "时间未提供";
 }
 
 function setView(view) {
   $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
   $$(".view").forEach((item) => item.classList.remove("active"));
   $(`#${view}View`).classList.add("active");
-  const titles = { single: "单笔审核", batch: "批量审核", rules: "规则清单" };
-  $("#pageTitle").textContent = titles[view];
-  if (view === "batch") renderBatchApplications();
+  $("#pageTitle").textContent = ({ single: "单笔审核", batch: "批量审核", rules: "规则清单" })[view];
+  if (view === "batch" && !state.applications.length) loadBatchApplications();
   if (view === "rules") loadRules();
 }
 
@@ -59,7 +77,7 @@ async function loadHealth() {
     const source = data.data_source;
     $("#versionText").textContent = `版本 ${data.version}`;
     $("#sourceDot").className = `status-dot ${source.available ? "ok" : "error"}`;
-    $("#sourceStatus").textContent = source.available ? "Excel 已连接" : "Excel 未连接";
+    $("#sourceStatus").textContent = source.available ? "数据源已连接" : "数据源未连接";
     $("#sourceDetail").textContent = source.available
       ? `${source.record_count} 条 · ${source.source_version.slice(0, 8)}`
       : source.warnings?.[0] || source.path;
@@ -71,115 +89,178 @@ async function loadHealth() {
   }
 }
 
-async function loadApplications() {
-  const list = $("#applicationList");
+async function loadHistory() {
+  const list = $("#historyList");
   list.classList.add("loading");
   try {
-    const query = encodeURIComponent($("#searchInput").value.trim());
-    const data = await api(`/api/applications?query=${query}&page_size=200`);
-    state.applications = data.items;
-    $("#listCount").textContent = `${data.total} 条`;
-    list.innerHTML = data.items.length
-      ? data.items.map((item) => `
-          <button class="application-item ${state.current?.application_no === item.application_no ? "active" : ""}" data-application-no="${escapeHtml(item.application_no)}">
-            <span class="item-no">${escapeHtml(item.application_no)}</span>
-            <strong>${escapeHtml(item.company_name)}</strong>
-            <span>${escapeHtml(item.card_type || "卡类型未提供")} · ${escapeHtml(item.application_time ? new Date(item.application_time).toLocaleString("zh-CN") : "时间未提供")}</span>
-          </button>`).join("")
-      : '<div class="empty-list">没有找到申请单。<br />请检查 Excel 路径和表头。</div>';
-    $$(".application-item").forEach((item) => item.addEventListener("click", () => selectApplication(item.dataset.applicationNo)));
-    renderBatchApplications();
+    const query = encodeURIComponent($("#historySearchInput").value.trim());
+    const data = await api(`/api/audits/history/search?query=${query}&page_size=100`);
+    state.history = data.items;
+    $("#historyCount").textContent = `${data.total} 条`;
+    $("#statHistory").textContent = data.total;
+    list.innerHTML = data.items.length ? data.items.map((item) => `
+      <button class="application-item history-item ${state.audit?.audit_id === item.audit_id ? "active" : ""}" data-audit-id="${escapeHtml(item.audit_id)}">
+        <span class="history-item-top"><b class="item-no">${escapeHtml(item.application_no)}</b>${riskIndicator(item.risk_level, true)}</span>
+        <strong>${escapeHtml(item.company_name || "企业名称未保存")}</strong>
+        <span>${escapeHtml(item.application_status || "状态未提供")} · ${escapeHtml(formatDate(item.created_at))}</span>
+      </button>`).join("") : '<div class="empty-list">暂无匹配的历史审核记录。</div>';
+    $$("[data-audit-id]").forEach((item) => item.addEventListener("click", () => selectHistory(item.dataset.auditId)));
   } catch (error) {
-    list.innerHTML = `<div class="empty-list">${escapeHtml(error.message)}<br />请在 .env 中配置 Excel 路径后刷新。</div>`;
+    list.innerHTML = `<div class="empty-list">${escapeHtml(error.message)}</div>`;
   } finally {
     list.classList.remove("loading");
   }
 }
 
-async function selectApplication(applicationNo) {
+async function selectHistory(auditId) {
   try {
-    state.current = await api(`/api/applications/${encodeURIComponent(applicationNo)}`);
-    state.audit = null;
-    $("#emptyDetail").classList.add("hidden");
-    $("#applicationDetail").classList.remove("hidden");
-    $("#detailNo").textContent = state.current.application_no;
-    $("#detailCompany").textContent = state.current.company_name;
-    $("#statCurrent").textContent = state.current.application_no;
-    $("#detailMeta").innerHTML = [state.current.application_type, state.current.card_type, state.current.application_status, `Excel 第 ${state.current.source_row} 行`]
-      .filter(Boolean).map((value) => `<span>${escapeHtml(value)}</span>`).join("");
-    $("#auditResult").classList.add("hidden");
-    activateStep("agent");
-    $$(".application-item").forEach((item) => item.classList.toggle("active", item.dataset.applicationNo === applicationNo));
-  } catch (error) { toast(error.message); }
+    const detail = await api(`/api/audits/${encodeURIComponent(auditId)}`);
+    state.audit = detail.result;
+    $("#applicationNoInput").value = state.audit.application_no;
+    renderAuditResult(detail.result, detail.decisions || []);
+    $$("[data-audit-id]").forEach((item) => item.classList.toggle("active", item.dataset.auditId === auditId));
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
-function activateStep(step) {
-  $$(".step").forEach((item) => item.classList.toggle("active", item.dataset.step === step));
-  const r = state.current;
-  if (!r) return;
-  const content = {
-    agent: `<section class="info-section"><div class="section-title">经办人身份信息</div><div class="info-grid">${field("姓名", r.agent_name)}${field("身份证/证件号码", r.agent_id)}${field("联系电话", r.agent_phone)}${field("数据来源", r.data_source)}${field("申请时间", r.application_time ? new Date(r.application_time).toLocaleString("zh-CN") : "")}${field("申请单状态", r.application_status)}</div></section><section class="info-section"><div class="section-title">核验提示</div><div class="info-grid">${field("跨企业关联", "完整审核后生成")}${field("号码关联", "完整审核后生成")}${field("材料核验", r.face_check_status || "当前 Excel 未提供")}</div></section>`,
-    company: `<section class="info-section"><div class="section-title">单位基本信息</div><div class="info-grid">${field("统一社会信用代码", r.unified_social_credit_code)}${field("单位名称", r.company_name)}${field("制卡机构", r.issuing_agency)}${field("主要经营场所", r.company_address, true)}</div></section><section class="info-section"><div class="section-title">法人卡信息</div><div class="info-grid">${field("法人姓名", r.legal_person_name)}${field("法人证件号", r.legal_person_id)}${field("法人电话", r.legal_person_phone)}${field("法人卡号", r.legal_card_no)}${field("政务核验", r.government_check_status || "当前 Excel 未提供")}${field("公章核验", r.seal_check_status || "当前 Excel 未提供")}</div></section>`,
-    operator: `<section class="info-section"><div class="section-title">操作员卡信息</div><div class="info-grid">${field("操作员姓名", r.operator_name)}${field("操作员证件号码", r.operator_id)}${field("操作员电话", r.operator_phone)}${field("操作员卡号", r.operator_card_no)}${field("申请卡类型", r.card_type)}${field("字迹签名核验", r.signature_check_status || "当前 Excel 未提供")}</div></section>`,
-    finish: `<section class="info-section"><div class="section-title">办结前检查</div><div class="info-grid">${field("申请单编号", r.application_no)}${field("企业", r.company_name)}${field("当前审核结果", state.audit ? riskText(state.audit.risk_level) : "尚未执行完整审核")}${field("邮寄信息", r.mailing_info, true)}</div></section><section class="info-section"><div class="section-title">责任边界</div><div class="field wide"><label>系统说明</label><span>辅助系统仅生成风险线索和证据，不自动操作电子口岸，不替代海关人员最终审批。</span></div></section>`,
-  };
-  $("#stepContent").innerHTML = content[step];
-}
-
-function riskText(level) {
-  return ({ HIGH: "高风险", MEDIUM_HIGH: "较高风险", LOW: "低风险提醒", NONE: "暂未发现异常", UNKNOWN: "存在未核验项" })[level] || level;
-}
-
-function statusText(status) {
-  return ({ HIT: "命中", NOT_HIT: "未命中", NOT_EVALUATED: "未核验", ERROR: "执行异常" })[status] || status;
-}
-
-async function runAudit() {
-  if (!state.current) return;
+async function runAuditByApplicationNo(event) {
+  event?.preventDefault();
+  const applicationNo = $("#applicationNoInput").value.trim();
+  if (!applicationNo) return toast("请输入申请单号");
   const button = $("#runAudit");
   button.disabled = true;
   button.textContent = "正在审核…";
   try {
-    state.audit = await api("/api/audits/single", {
+    const result = await api("/api/audits/single", {
       method: "POST",
-      body: JSON.stringify({ application_no: state.current.application_no, include_enterprise_check: true, include_llm_summary: true }),
+      body: JSON.stringify({ application_no: applicationNo, include_enterprise_check: true, include_llm_summary: true }),
     });
-    renderAuditResult();
-    activateStep("finish");
-    toast("完整审核已完成");
-  } catch (error) { toast(error.message); }
-  finally { button.disabled = false; button.textContent = "重新执行审核"; }
+    state.audit = result;
+    renderAuditResult(result, []);
+    await loadHistory();
+    toast("三个审核环节均已完成");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "开始审核";
+  }
 }
 
-function renderAuditResult() {
-  const result = state.audit;
-  if (!result) return;
+function stageFor(result, stage, stageName) {
+  return result.stage_results?.find((item) => item.stage === stage) || {
+    stage,
+    stage_name: stageName,
+    risk_level: "UNKNOWN",
+    opinion: "该记录生成于分阶段审核功能启用前，请重新审核以生成本环节意见。",
+    hit_rule_ids: [],
+    missing_rule_ids: [],
+  };
+}
+
+function renderAuditResult(result, decisions = []) {
+  const stages = [
+    stageFor(result, "AGENT", "经办人审核"),
+    stageFor(result, "COMPANY", "公司审核"),
+    stageFor(result, "OPERATOR", "操作员审核"),
+  ];
   const hits = result.rule_results.filter((item) => item.status === "HIT").length;
   const missing = result.rule_results.filter((item) => ["NOT_EVALUATED", "ERROR"].includes(item.status)).length;
+  $("#emptyDetail").classList.add("hidden");
+  $("#applicationDetail").classList.remove("hidden");
+  $("#detailNo").textContent = result.application_no;
+  $("#detailCompany").textContent = result.company_name || "企业名称未保存";
+  $("#detailMeta").innerHTML = [
+    result.application_status,
+    result.application_time ? `申请时间 ${formatDate(result.application_time)}` : "",
+    `审核时间 ${formatDate(result.created_at)}`,
+    `规则版本 ${result.rule_set_version}`,
+  ].filter(Boolean).map((value) => `<span>${escapeHtml(value)}</span>`).join("");
   $("#auditResult").innerHTML = `
-    <div class="result-head"><div><strong>审核结果与证据链</strong><div class="meta-row"><span>规则版本 ${escapeHtml(result.rule_set_version)}</span><span>命中 ${hits}</span><span>未核验 ${missing}</span></div></div><span class="risk-badge risk-${result.risk_level}">${riskText(result.risk_level)}</span></div>
-    <div class="summary-block"><p>${escapeHtml(result.summary.risk_summary)}</p><ul>${result.summary.key_findings.map((item) => `<li>${escapeHtml(item)}</li>`).join("") || "<li>无已命中规则</li>"}${result.summary.missing_checks.map((item) => `<li>待补充：${escapeHtml(item)}</li>`).join("")}</ul></div>
-    <div class="rule-list">${result.rule_results.map((item) => `<article class="rule-result"><span class="rule-code">${item.rule_id}</span><div><strong>${escapeHtml(item.rule_name)}</strong><p>${escapeHtml(item.summary)}</p>${item.evidence.length ? `<details><summary>查看证据</summary><pre>${escapeHtml(JSON.stringify(item.evidence, null, 2))}</pre></details>` : ""}</div><span class="status-label status-${item.status}">${statusText(item.status)}</span></article>`).join("")}</div>
+    <div class="result-head">
+      <div><strong>三阶段辅助审核结果</strong><div class="meta-row"><span>命中 ${hits} 项</span><span>未核验 ${missing} 项</span></div></div>
+      ${riskIndicator(result.risk_level)}
+    </div>
+    <table class="stage-result-table">
+      <thead><tr><th>审核环节</th><th>审核级别及审核意见</th></tr></thead>
+      <tbody>${stages.map((stage) => `
+        <tr><th>${escapeHtml(stage.stage_name)}</th><td><div class="stage-opinion-head">${riskIndicator(stage.risk_level)}</div><p>${escapeHtml(stage.opinion)}</p></td></tr>
+      `).join("")}</tbody>
+    </table>
+    <section class="overall-opinion"><strong>综合辅助意见</strong><p>${escapeHtml(result.summary.risk_summary)}</p></section>
+    <details class="evidence-details">
+      <summary>查看命中规则、未核验项和详细依据</summary>
+      <div class="rule-list">${result.rule_results.map((item) => `
+        <article class="rule-result"><span class="rule-code">${escapeHtml(item.rule_id)}</span><div><strong>${escapeHtml(item.rule_name)}</strong><p>${escapeHtml(item.summary)}</p>${item.evidence.length ? `<details><summary>查看证据</summary><pre>${escapeHtml(JSON.stringify(item.evidence, null, 2))}</pre></details>` : ""}</div><span class="status-label status-${item.status}">${escapeHtml(statusText(item.status))}</span></article>
+      `).join("")}</div>
+    </details>
+    ${decisions.length ? `<section class="decision-history"><strong>人工处理记录</strong>${decisions.map((item) => `<p>${escapeHtml(formatDate(item.created_at))} · ${escapeHtml(item.reviewer)} · ${escapeHtml(item.decision)}${item.comment ? `：${escapeHtml(item.comment)}` : ""}</p>`).join("")}</section>` : ""}
     <div class="decision-box"><select id="decisionSelect" aria-label="人工结论"><option value="进一步核查">进一步核查</option><option value="无异常">无异常</option><option value="退回补充材料">退回补充材料</option></select><input id="decisionComment" placeholder="填写人工审核意见（可选）" /><button id="saveDecision" class="primary-button">保存人工结论</button></div>`;
-  $("#auditResult").classList.remove("hidden");
   $("#saveDecision").addEventListener("click", saveDecision);
 }
 
 async function saveDecision() {
+  if (!state.audit) return;
   try {
     await api(`/api/audits/${state.audit.audit_id}/decision`, {
       method: "POST",
       body: JSON.stringify({ decision: $("#decisionSelect").value, comment: $("#decisionComment").value, reviewer: "海关审核人员" }),
     });
     toast("人工审核结论已保存");
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function fetchAllApplications(params) {
+  const items = [];
+  let page = 1;
+  let total = 0;
+  do {
+    const data = await api(`/api/applications?${params.toString()}&page=${page}&page_size=500`);
+    items.push(...data.items);
+    total = data.total;
+    page += 1;
+  } while (items.length < total);
+  return items;
+}
+
+async function loadBatchApplications() {
+  const target = $("#batchApplicationList");
+  target.classList.add("loading");
+  try {
+    const params = new URLSearchParams();
+    const query = $("#batchQuery").value.trim();
+    const status = $("#batchStatus").value;
+    const dateFrom = $("#batchDateFrom").value;
+    const dateTo = $("#batchDateTo").value;
+    if (query) params.set("query", query);
+    if (status) params.set("application_status", status);
+    if (dateFrom) params.set("date_from", dateFrom);
+    if (dateTo) params.set("date_to", dateTo);
+    state.applications = await fetchAllApplications(params);
+    const knownStatuses = [...new Set(state.applications.map((item) => item.application_status).filter(Boolean))].sort();
+    const statusSelect = $("#batchStatus");
+    const currentStatus = statusSelect.value;
+    knownStatuses.forEach((value) => {
+      if (![...statusSelect.options].some((option) => option.value === value)) statusSelect.add(new Option(value, value));
+    });
+    statusSelect.value = currentStatus;
+    $("#batchFilterSummary").textContent = `筛选结果 ${state.applications.length} 条`;
+    renderBatchApplications();
+  } catch (error) {
+    target.innerHTML = `<div class="empty-list">${escapeHtml(error.message)}</div>`;
+  } finally {
+    target.classList.remove("loading");
+  }
 }
 
 function renderBatchApplications() {
   const target = $("#batchApplicationList");
   if (!target) return;
   target.innerHTML = state.applications.length ? state.applications.map((item) => `
-    <label class="batch-row"><input type="checkbox" data-batch-no="${escapeHtml(item.application_no)}" ${state.selected.has(item.application_no) ? "checked" : ""} /><span><strong>${escapeHtml(item.company_name)}</strong><span>${escapeHtml(item.application_no)} · ${escapeHtml(item.card_type)}</span></span><span>${escapeHtml(item.application_status || "—")}</span></label>`).join("") : '<div class="empty-list">暂无可选择的申请</div>';
+    <label class="batch-row"><input type="checkbox" data-batch-no="${escapeHtml(item.application_no)}" ${state.selected.has(item.application_no) ? "checked" : ""} /><span><strong>${escapeHtml(item.company_name)}</strong><span>${escapeHtml(item.application_no)} · ${escapeHtml(formatDate(item.application_time))}</span></span><span>${escapeHtml(item.application_status || "—")}</span></label>`).join("") : '<div class="empty-list">当前筛选条件下没有申请记录。</div>';
   $$('[data-batch-no]').forEach((input) => input.addEventListener("change", () => {
     input.checked ? state.selected.add(input.dataset.batchNo) : state.selected.delete(input.dataset.batchNo);
     $("#selectedCount").textContent = state.selected.size;
@@ -190,19 +271,50 @@ function renderBatchApplications() {
 async function startBatch() {
   if (!state.selected.size) return toast("请先选择申请单");
   try {
-    const job = await api("/api/audits/batch", { method: "POST", body: JSON.stringify({ application_nos: [...state.selected], include_enterprise_check: true, include_llm_summary: true }) });
+    const job = await api("/api/audits/batch", {
+      method: "POST",
+      body: JSON.stringify({ application_nos: [...state.selected], include_enterprise_check: true, include_llm_summary: true }),
+    });
     toast(`批量任务已创建：${job.total} 条`);
     await loadJobs();
     pollJob(job.job_id);
-  } catch (error) { toast(error.message); }
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 async function pollJob(jobId) {
   try {
     const data = await api(`/api/audit-jobs/${jobId}`);
     await loadJobs();
-    if (!["COMPLETED", "COMPLETED_WITH_ERRORS"].includes(data.job.status)) setTimeout(() => pollJob(jobId), 1200);
-  } catch (_) { /* a manual refresh remains available */ }
+    if (["COMPLETED", "COMPLETED_WITH_ERRORS"].includes(data.job.status)) {
+      renderBatchResults(data.audits);
+      loadHistory();
+    } else {
+      setTimeout(() => pollJob(jobId), 1200);
+    }
+  } catch (_) { /* 可通过任务列表手工重新打开 */ }
+}
+
+async function showJob(jobId) {
+  try {
+    const data = await api(`/api/audit-jobs/${jobId}`);
+    renderBatchResults(data.audits);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function renderBatchResults(audits) {
+  const body = $("#batchResultsBody");
+  body.innerHTML = audits.length ? audits.map((audit) => {
+    const agent = stageFor(audit, "AGENT", "经办人审核");
+    const company = stageFor(audit, "COMPANY", "公司审核");
+    const operator = stageFor(audit, "OPERATOR", "操作员审核");
+    return `<tr><td><strong>${escapeHtml(audit.application_no)}</strong><span>${escapeHtml(audit.company_name || "企业名称未保存")}</span></td><td>${riskIndicator(agent.risk_level, true)}</td><td>${escapeHtml(agent.opinion)}</td><td>${riskIndicator(company.risk_level, true)}</td><td>${escapeHtml(company.opinion)}</td><td>${riskIndicator(operator.risk_level, true)}</td><td>${escapeHtml(operator.opinion)}</td></tr>`;
+  }).join("") : '<tr><td colspan="7">该任务尚无审核结果。</td></tr>';
+  $("#batchResultsPanel").classList.remove("hidden");
+  $("#batchResultsPanel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 async function loadJobs() {
@@ -211,9 +323,12 @@ async function loadJobs() {
     state.jobs = data.items;
     $("#batchJobs").innerHTML = data.items.length ? data.items.map((job) => {
       const percent = job.total ? Math.round(job.completed / job.total * 100) : 0;
-      return `<article class="job-card"><div class="job-top"><strong>${escapeHtml(job.status)}</strong><span>${new Date(job.created_at).toLocaleString("zh-CN")}</span></div><div class="progress"><b style="width:${percent}%"></b></div><div class="job-meta"><span>${job.completed}/${job.total} 已完成</span><span>${job.high_risk} 高风险</span><span>${job.failed} 失败</span></div></article>`;
+      return `<button class="job-card" data-job-id="${escapeHtml(job.job_id)}"><div class="job-top"><strong>${escapeHtml(job.status)}</strong><span>${escapeHtml(formatDate(job.created_at))}</span></div><div class="progress"><b style="width:${percent}%"></b></div><div class="job-meta"><span>${job.completed}/${job.total} 已完成</span><span>${job.high_risk} 高风险</span><span>${job.failed} 失败</span></div></button>`;
     }).join("") : '<div class="empty-list">暂无批量任务</div>';
-  } catch (error) { toast(error.message); }
+    $$("[data-job-id]").forEach((item) => item.addEventListener("click", () => showJob(item.dataset.jobId)));
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 async function loadRules() {
@@ -221,7 +336,7 @@ async function loadRules() {
     try { state.rules = (await api("/api/rules")).rules; }
     catch (error) { return toast(error.message); }
   }
-  $("#rulesGrid").innerHTML = state.rules.map((rule) => `<article class="rule-card"><div class="rule-card-head"><strong>${rule.id}</strong><span class="risk-badge risk-${rule.priority}">${riskText(rule.priority)}</span></div><h3>${escapeHtml(rule.name)}</h3><p>${escapeHtml(rule.description)}</p><div class="rule-footer"><span>${rule.executor.includes("check_failed") ? "材料核验数据" : rule.executor.includes("registration") ? "企业信息接口" : "Excel 关联分析"}</span><span>${rule.enabled ? "已启用" : "已停用"}</span></div></article>`).join("");
+  $("#rulesGrid").innerHTML = state.rules.map((rule) => `<article class="rule-card"><div class="rule-card-head"><strong>${rule.id}</strong>${riskIndicator(rule.priority, true)}</div><h3>${escapeHtml(rule.name)}</h3><p>${escapeHtml(rule.description)}</p><div class="rule-footer"><span>${rule.executor.includes("check_failed") ? "材料核验数据" : rule.executor.includes("registration") ? "企业信息接口" : "历史关联分析"}</span><span>${rule.enabled ? "已启用" : "已停用"}</span></div></article>`).join("");
 }
 
 async function refreshSource() {
@@ -230,22 +345,26 @@ async function refreshSource() {
   try {
     const info = await api("/api/data-source/refresh", { method: "POST" });
     toast(`已读取 ${info.record_count} 条记录`);
-    await Promise.all([loadHealth(), loadApplications()]);
-  } catch (error) { toast(error.message); }
-  finally { button.disabled = false; }
+    await Promise.all([loadHealth(), loadBatchApplications()]);
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function bindEvents() {
   $$(".nav-item").forEach((item) => item.addEventListener("click", () => setView(item.dataset.view)));
-  $$(".step").forEach((item) => item.addEventListener("click", () => activateStep(item.dataset.step)));
-  $("#searchButton").addEventListener("click", loadApplications);
-  $("#searchInput").addEventListener("keydown", (event) => { if (event.key === "Enter") loadApplications(); });
-  $("#runAudit").addEventListener("click", runAudit);
+  $("#singleAuditForm").addEventListener("submit", runAuditByApplicationNo);
+  $("#rerunAudit").addEventListener("click", runAuditByApplicationNo);
+  $("#historySearchButton").addEventListener("click", loadHistory);
+  $("#historySearchInput").addEventListener("keydown", (event) => { if (event.key === "Enter") loadHistory(); });
   $("#refreshSource").addEventListener("click", refreshSource);
+  $("#applyBatchFilters").addEventListener("click", loadBatchApplications);
   $("#startBatch").addEventListener("click", startBatch);
   $("#reloadJobs").addEventListener("click", loadJobs);
   $("#selectAll").addEventListener("click", () => {
-    const allSelected = state.applications.every((item) => state.selected.has(item.application_no));
+    const allSelected = state.applications.length && state.applications.every((item) => state.selected.has(item.application_no));
     state.applications.forEach((item) => allSelected ? state.selected.delete(item.application_no) : state.selected.add(item.application_no));
     renderBatchApplications();
   });
@@ -253,7 +372,7 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
-  await Promise.all([loadHealth(), loadApplications(), loadJobs()]);
+  await Promise.all([loadHealth(), loadHistory(), loadBatchApplications(), loadJobs()]);
 }
 
 init();

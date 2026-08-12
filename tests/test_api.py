@@ -43,6 +43,12 @@ def test_single_and_batch_audit_api(workbook_path, tmp_path):
         assert applications.json()["total"] == 3
         assert single.status_code == 200
         assert len(single.json()["rule_results"]) == 15
+        assert [item["stage"] for item in single.json()["stage_results"]] == [
+            "AGENT",
+            "COMPANY",
+            "OPERATOR",
+        ]
+        assert all(item["opinion"] for item in single.json()["stage_results"])
         assert batch.status_code == 202
 
         job = client.get(f"/api/audit-jobs/{batch.json()['job_id']}")
@@ -74,3 +80,53 @@ def test_human_decision_is_audited(workbook_path, tmp_path):
 
         assert response.status_code == 200
         assert detail.json()["decisions"][0]["reviewer"] == "测试审核员"
+
+
+def test_audit_history_search_and_versions(workbook_path, tmp_path):
+    settings = Settings(
+        excel_path=workbook_path,
+        system_db_path=tmp_path / "system.db",
+        snapshot_dir=tmp_path / "snapshots",
+        rule_config_path=ROOT / "config" / "rules.json",
+    )
+    with TestClient(create_app(settings)) as client:
+        first = client.post("/api/audits/single", json={"application_no": "A001"})
+        second = client.post("/api/audits/single", json={"application_no": "A001"})
+        client.post("/api/audits/single", json={"application_no": "A002"})
+
+        by_number = client.get("/api/audits/history/search", params={"query": "A001"})
+        by_company = client.get(
+            "/api/audits/history/search", params={"query": "华东测试科技"}
+        )
+        versions = client.get("/api/audits/by-application/A001")
+
+        assert first.status_code == 200
+        assert second.status_code == 200
+        assert by_number.status_code == 200
+        assert by_number.json()["total"] == 1
+        assert by_number.json()["items"][0]["company_name"] == "华东测试科技有限公司"
+        assert len(by_number.json()["items"][0]["stage_results"]) == 3
+        assert by_company.json()["total"] == 1
+        assert versions.json()["total"] == 2
+
+
+def test_application_date_and_status_filters(workbook_path, tmp_path):
+    settings = Settings(
+        excel_path=workbook_path,
+        system_db_path=tmp_path / "system.db",
+        snapshot_dir=tmp_path / "snapshots",
+        rule_config_path=ROOT / "config" / "rules.json",
+    )
+    with TestClient(create_app(settings)) as client:
+        filtered = client.get(
+            "/api/applications",
+            params={
+                "application_status": "待审核",
+                "date_from": "2026-06-17",
+                "date_to": "2026-06-18",
+            },
+        )
+
+        assert filtered.status_code == 200
+        assert filtered.json()["total"] == 1
+        assert filtered.json()["items"][0]["application_no"] == "A003"

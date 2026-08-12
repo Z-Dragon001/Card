@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from card_audit.associations import AssociationIndex
 from card_audit.data_sources.base import ApplicationDataSource
 from card_audit.models import (
+    AuditStage,
+    AuditStageResult,
     AuditResult,
     BatchAuditRequest,
     BatchJob,
@@ -29,6 +31,21 @@ RISK_ORDER = {
     RiskLevel.LOW: 1,
     RiskLevel.MEDIUM_HIGH: 2,
     RiskLevel.HIGH: 3,
+}
+
+
+STAGE_RULES = {
+    AuditStage.AGENT: {"R007", "R008", "R013"},
+    AuditStage.COMPANY: {
+        "R001", "R005", "R006", "R009", "R010", "R011", "R012", "R014"
+    },
+    AuditStage.OPERATOR: {"R002", "R003", "R004", "R015"},
+}
+
+STAGE_NAMES = {
+    AuditStage.AGENT: "经办人审核",
+    AuditStage.COMPANY: "公司审核",
+    AuditStage.OPERATOR: "操作员审核",
 }
 
 
@@ -82,6 +99,7 @@ class AuditService:
             record, self._association_index(), enterprise_check
         )
         risk_level = self._risk_level(rule_results)
+        stage_results = self._stage_results(rule_results)
         summary = self.llm_provider.summarize(
             record, rule_results, enterprise_check, risk_level
         ) if request.include_llm_summary else self._rule_only_summary(
@@ -90,6 +108,10 @@ class AuditService:
         result = AuditResult(
             audit_id=str(uuid.uuid4()),
             application_no=record.application_no,
+            company_name=record.company_name,
+            unified_social_credit_code=record.unified_social_credit_code,
+            application_time=record.application_time,
+            application_status=record.application_status,
             record_id=record.record_id,
             source_version=record.source_version,
             source_row=record.source_row,
@@ -97,11 +119,45 @@ class AuditService:
             rule_results=rule_results,
             enterprise_check=enterprise_check,
             summary=summary,
+            stage_results=stage_results,
             created_at=datetime.now(UTC),
             rule_set_version=self.rule_engine.rule_set.version,
         )
         self.store.save_audit(result)
         return result
+
+    @classmethod
+    def _stage_results(cls, results: list[RuleResult]) -> list[AuditStageResult]:
+        stage_results: list[AuditStageResult] = []
+        for stage in (AuditStage.AGENT, AuditStage.COMPANY, AuditStage.OPERATOR):
+            scoped = [item for item in results if item.rule_id in STAGE_RULES[stage]]
+            hits = [item for item in scoped if item.status == RuleStatus.HIT]
+            missing = [
+                item
+                for item in scoped
+                if item.status in {RuleStatus.NOT_EVALUATED, RuleStatus.ERROR}
+            ]
+            risk_level = cls._risk_level(scoped)
+            if hits:
+                evidence = "；".join(item.summary for item in hits[:3])
+                opinion = f"命中{len(hits)}项风险规则：{evidence}。建议人工重点核查。"
+            elif missing:
+                names = "、".join(item.rule_name for item in missing[:3])
+                opinion = f"已执行规则未发现异常，但有{len(missing)}项尚未完成核验：{names}。"
+            else:
+                opinion = "本环节已执行的审核规则暂未发现明显风险。"
+            stage_results.append(
+                AuditStageResult(
+                    stage=stage,
+                    stage_name=STAGE_NAMES[stage],
+                    risk_level=risk_level,
+                    opinion=opinion,
+                    rule_ids=[item.rule_id for item in scoped],
+                    hit_rule_ids=[item.rule_id for item in hits],
+                    missing_rule_ids=[item.rule_id for item in missing],
+                )
+            )
+        return stage_results
 
     def _rule_only_summary(self, record, rule_results, enterprise_check, risk_level):
         from card_audit.providers.llm import deterministic_summary
