@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
-    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20260812.2" />
   </head>
   <body>
     <div class="app-shell">
@@ -64,6 +64,7 @@
             <section class="panel detail-panel">
               <form id="singleAuditForm" class="audit-entry">
                 <div>
+                  <span class="section-kicker">QUICK REVIEW</span>
                   <label for="applicationNoInput">申请单号</label>
                   <p>输入申请单号后，系统自动获取全部信息并完成三个环节的审核。</p>
                 </div>
@@ -98,12 +99,16 @@
             <button id="startBatch" class="primary-button">审核已选择的 <span id="selectedCount">0</span> 条</button>
           </div>
           <section class="panel batch-filter-panel">
+            <div class="batch-filter-heading">
+              <span class="filter-mark">筛</span>
+              <div><strong>筛选待审核申请</strong><p>组合申请日期、状态和关键词快速定位记录</p></div>
+            </div>
             <div class="batch-filters">
               <label>申请日期起<input id="batchDateFrom" type="date" /></label>
               <label>申请日期止<input id="batchDateTo" type="date" /></label>
               <label>申请单状态<select id="batchStatus"><option value="">全部状态</option></select></label>
               <label>关键词<input id="batchQuery" placeholder="申请单号 / 公司名称" /></label>
-              <button id="applyBatchFilters" class="secondary-button" type="button">筛选</button>
+              <button id="applyBatchFilters" class="primary-button filter-action" type="button">应用筛选</button>
             </div>
           </section>
           <div class="batch-grid">
@@ -134,6 +139,6 @@
       </main>
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="/assets/app.js" defer></script>
+    <script src="/assets/app.js?v=20260812.2" defer></script>
   </body>
 </html>

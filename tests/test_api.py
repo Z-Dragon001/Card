@@ -130,3 +130,21 @@ def test_application_date_and_status_filters(workbook_path, tmp_path):
         assert filtered.status_code == 200
         assert filtered.json()["total"] == 1
         assert filtered.json()["items"][0]["application_no"] == "A003"
+
+
+def test_frontend_assets_revalidate_after_upgrade(workbook_path, tmp_path):
+    settings = Settings(
+        excel_path=workbook_path,
+        system_db_path=tmp_path / "system.db",
+        snapshot_dir=tmp_path / "snapshots",
+        rule_config_path=ROOT / "config" / "rules.json",
+    )
+    with TestClient(create_app(settings)) as client:
+        page = client.get("/")
+        stylesheet = client.get("/assets/styles.css?v=20260812.2")
+
+        assert page.status_code == 200
+        assert page.headers["cache-control"] == "no-store"
+        assert "styles.css?v=20260812.2" in page.text
+        assert stylesheet.status_code == 200
+        assert stylesheet.headers["cache-control"] == "no-cache, must-revalidate"
