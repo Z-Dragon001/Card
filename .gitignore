@@ -10,16 +10,12 @@ htmlcov/
 !.env.example
 
 # Business data and runtime state must never enter source control.
-data/*.xlsx
-data/*.xls
-data/*.csv
-data/*.tsv
-data/*.db
-data/*.db-*
-data/snapshots/
+# Ignore the whole directory: extension whitelists leak new formats silently.
+data/
 
 # Local development and analysis artifacts.
 .codex_tmp/
+.codex/
 .agents/
 .idea/
 .vscode/
@@ -27,3 +23,20 @@ data/snapshots/
 *.tmp
 Thumbs.db
 .DS_Store
+
+# Tooling caches and build output.
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+build/
+dist/
+*.egg-info/
+node_modules/
+
+# Credentials and secrets.
+*.pem
+*.key
+*.p12
+credentials.json
+secrets.json
+.claude/settings.local.json

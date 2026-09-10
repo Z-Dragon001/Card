@@ -213,6 +213,21 @@ input:focus, textarea:focus, select:focus { border-color: #75a7ee; box-shadow: 0
 .batch-results-table td:first-child strong, .batch-results-table td:first-child span { display: block; }
 .batch-results-table td:first-child span { margin-top: 5px; color: var(--muted); }
 
+.showcase-notice { display: flex; gap: 13px; align-items: center; margin: 16px 18px 0; padding: 13px 15px; border: 1px solid #f0c36a; border-radius: 12px; color: #654300; background: linear-gradient(100deg, #fff8e8, #fffdf7); }
+.showcase-notice > span { flex: 0 0 auto; padding: 6px 9px; border-radius: 999px; color: #fff; background: #b56a00; font-size: 10px; font-weight: 800; letter-spacing: .05em; }
+.showcase-notice strong, .showcase-notice p { display: block; margin: 0; }
+.showcase-notice strong { margin-bottom: 3px; font-size: 12px; }
+.showcase-notice p { color: #8b651e; font-size: 10px; line-height: 1.55; }
+.showcase-mode .detail-heading { background: linear-gradient(90deg, #fffdf8, #fff); }
+.showcase-mode .result-head { background: linear-gradient(95deg, #fff9ed, #fffdf9); }
+.showcase-actions { display: flex; justify-content: flex-end; align-items: center; gap: 13px; padding: 15px 18px 18px; border-top: 1px solid var(--line); background: #fbfcfe; }
+.showcase-actions span { color: var(--muted); font-size: 11px; }
+.result-mode-badge { padding: 6px 10px; border: 1px solid #efc56f; border-radius: 999px; color: #8a5500; background: #fff8e8; font-size: 10px; font-weight: 800; }
+.batch-results-panel.showcase-mode { border-color: #e8c77f; }
+.batch-results-panel.showcase-mode .panel-head { background: linear-gradient(90deg, #fffaf0, #fff); }
+.batch-results-panel.showcase-mode tbody tr { background: rgba(255, 250, 240, .4); }
+.batch-results-panel.showcase-mode tbody tr:hover { background: #fff9eb; }
+
 /* 2026 visual refresh: compact, calm and optimized for sustained review work. */
 .app-shell { grid-template-columns: 216px minmax(0, 1fr); background: radial-gradient(circle at 72% -12%, rgba(62, 132, 246, .09), transparent 32%), var(--page); }
 .sidebar { z-index: 5; padding: 22px 14px; background: linear-gradient(168deg, #0e2d49 0%, #091e32 72%, #071827 100%); box-shadow: 8px 0 28px rgba(8, 30, 50, .08); }
@@ -322,4 +337,5 @@ input:focus, textarea:focus, select:focus { border-color: #4f8ce8; box-shadow: v
   .audit-entry { grid-template-columns: 1fr; gap: 14px; }
   .batch-filters { grid-template-columns: repeat(2, 1fr); }
   .batch-grid { grid-template-columns: 1fr; }
+  .showcase-notice { align-items: flex-start; }
 }

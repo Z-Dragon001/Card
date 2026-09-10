@@ -7,6 +7,75 @@ const state = {
   selected: new Set(),
 };
 
+const SINGLE_SHOWCASE = {
+  audit_id: "SHOWCASE-SINGLE",
+  application_no: "展示样例-001",
+  company_name: "某示例供应链企业（非真实数据）",
+  application_status: "展示模式",
+  application_time: "2026-08-20T09:30:00+08:00",
+  created_at: "2026-08-24T10:18:00+08:00",
+  rule_set_version: "1.0.0",
+  risk_level: "HIGH",
+  stage_results: [
+    {
+      stage: "AGENT",
+      stage_name: "经办人审核",
+      risk_level: "LOW",
+      opinion: "联系电话在近期申请中出现重复使用线索，暂未发现跨企业集中代办，建议结合原始材料人工确认。",
+    },
+    {
+      stage: "COMPANY",
+      stage_name: "公司审核",
+      risk_level: "HIGH",
+      opinion: "企业成立时间较短且注册地址存在多企业共用线索；企查查接口接入后应进一步核验登记状态和历史变更。",
+    },
+    {
+      stage: "OPERATOR",
+      stage_name: "操作员审核",
+      risk_level: "MEDIUM_HIGH",
+      opinion: "操作员在多家企业申请中出现关联线索，建议重点核对劳动关系、授权材料及实际操作人身份。",
+    },
+  ],
+  rule_results: [
+    { rule_id: "R005", rule_name: "多家公司对应同一地址", status: "HIT", summary: "示例：发现注册地址复用线索。", evidence: [] },
+    { rule_id: "R009", rule_name: "企业短期内办理后注销", status: "NOT_EVALUATED", summary: "示例：等待企业外部信息接口补充生命周期数据。", evidence: [] },
+    { rule_id: "R002", rule_name: "同一操作员关联多家企业", status: "HIT", summary: "示例：操作员存在跨企业关联线索。", evidence: [] },
+  ],
+  summary: {
+    risk_summary: "展示样例命中公司和操作员关联风险，综合风险等级为高风险；该内容仅用于演示界面，不代表任何真实申请。",
+  },
+};
+
+const BATCH_SHOWCASE = [
+  {
+    application_no: "展示样例-001",
+    company_name: "某示例供应链企业",
+    stage_results: [
+      { stage: "AGENT", stage_name: "经办人审核", risk_level: "NONE", opinion: "历史关联规则暂未发现明显异常。" },
+      { stage: "COMPANY", stage_name: "公司审核", risk_level: "HIGH", opinion: "成立时间较短且地址存在复用线索，建议重点核查企业登记状态。" },
+      { stage: "OPERATOR", stage_name: "操作员审核", risk_level: "LOW", opinion: "联系电话存在重复使用提醒，建议核对授权材料。" },
+    ],
+  },
+  {
+    application_no: "展示样例-002",
+    company_name: "某示例科技企业",
+    stage_results: [
+      { stage: "AGENT", stage_name: "经办人审核", risk_level: "MEDIUM_HIGH", opinion: "经办人在短时间内关联多家企业申请，建议核实是否为合规代理。" },
+      { stage: "COMPANY", stage_name: "公司审核", risk_level: "NONE", opinion: "现有规则暂未发现明显企业风险。" },
+      { stage: "OPERATOR", stage_name: "操作员审核", risk_level: "HIGH", opinion: "操作员跨企业任职线索明显，建议人工重点复核。" },
+    ],
+  },
+  {
+    application_no: "展示样例-003",
+    company_name: "某示例贸易企业",
+    stage_results: [
+      { stage: "AGENT", stage_name: "经办人审核", risk_level: "UNKNOWN", opinion: "缺少必要身份核验结果，当前无法形成完整判断。" },
+      { stage: "COMPANY", stage_name: "公司审核", risk_level: "MEDIUM_HIGH", opinion: "企业信息需通过企查查接口补充核验，建议暂缓形成最终意见。" },
+      { stage: "OPERATOR", stage_name: "操作员审核", risk_level: "UNKNOWN", opinion: "操作员材料不完整，待补充后重新审核。" },
+    ],
+  },
+];
+
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
@@ -159,7 +228,8 @@ function stageFor(result, stage, stageName) {
   };
 }
 
-function renderAuditResult(result, decisions = []) {
+function renderAuditResult(result, decisions = [], options = {}) {
+  const isShowcase = options.showcase === true;
   const stages = [
     stageFor(result, "AGENT", "经办人审核"),
     stageFor(result, "COMPANY", "公司审核"),
@@ -169,6 +239,8 @@ function renderAuditResult(result, decisions = []) {
   const missing = result.rule_results.filter((item) => ["NOT_EVALUATED", "ERROR"].includes(item.status)).length;
   $("#emptyDetail").classList.add("hidden");
   $("#applicationDetail").classList.remove("hidden");
+  $("#applicationDetail").classList.toggle("showcase-mode", isShowcase);
+  $("#rerunAudit").classList.toggle("hidden", isShowcase);
   $("#detailNo").textContent = result.application_no;
   $("#detailCompany").textContent = result.company_name || "企业名称未保存";
   $("#detailMeta").innerHTML = [
@@ -178,6 +250,7 @@ function renderAuditResult(result, decisions = []) {
     `规则版本 ${result.rule_set_version}`,
   ].filter(Boolean).map((value) => `<span>${escapeHtml(value)}</span>`).join("");
   $("#auditResult").innerHTML = `
+    ${isShowcase ? `<div class="showcase-notice" role="note"><span>展示样例</span><div><strong>以下内容为虚构演示数据，不是正式审核结论</strong><p>样例不会写入审核记录，也不会调用企查查或大模型接口。输入真实申请单号后将自动替换。</p></div></div>` : ""}
     <div class="result-head">
       <div><strong>三阶段辅助审核结果</strong><div class="meta-row"><span>命中 ${hits} 项</span><span>未核验 ${missing} 项</span></div></div>
       ${riskIndicator(result.risk_level)}
@@ -196,8 +269,23 @@ function renderAuditResult(result, decisions = []) {
       `).join("")}</div>
     </details>
     ${decisions.length ? `<section class="decision-history"><strong>人工处理记录</strong>${decisions.map((item) => `<p>${escapeHtml(formatDate(item.created_at))} · ${escapeHtml(item.reviewer)} · ${escapeHtml(item.decision)}${item.comment ? `：${escapeHtml(item.comment)}` : ""}</p>`).join("")}</section>` : ""}
-    <div class="decision-box"><select id="decisionSelect" aria-label="人工结论"><option value="进一步核查">进一步核查</option><option value="无异常">无异常</option><option value="退回补充材料">退回补充材料</option></select><input id="decisionComment" placeholder="填写人工审核意见（可选）" /><button id="saveDecision" class="primary-button">保存人工结论</button></div>`;
-  $("#saveDecision").addEventListener("click", saveDecision);
+    ${isShowcase
+      ? `<div class="showcase-actions"><span>准备进行真实审核？</span><button id="useRealApplication" class="primary-button" type="button">输入真实申请单号</button></div>`
+      : `<div class="decision-box"><select id="decisionSelect" aria-label="人工结论"><option value="进一步核查">进一步核查</option><option value="无异常">无异常</option><option value="退回补充材料">退回补充材料</option></select><input id="decisionComment" placeholder="填写人工审核意见（可选）" /><button id="saveDecision" class="primary-button">保存人工结论</button></div>`}`;
+  if (isShowcase) {
+    $("#useRealApplication").addEventListener("click", () => {
+      $("#applicationNoInput").focus();
+      $("#applicationNoInput").scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  } else {
+    $("#saveDecision").addEventListener("click", saveDecision);
+  }
+}
+
+function renderSingleShowcase() {
+  state.audit = null;
+  $("#applicationNoInput").value = "";
+  renderAuditResult(SINGLE_SHOWCASE, [], { showcase: true });
 }
 
 async function saveDecision() {
@@ -305,7 +393,8 @@ async function showJob(jobId) {
   }
 }
 
-function renderBatchResults(audits) {
+function renderBatchResults(audits, options = {}) {
+  const isShowcase = options.showcase === true;
   const body = $("#batchResultsBody");
   body.innerHTML = audits.length ? audits.map((audit) => {
     const agent = stageFor(audit, "AGENT", "经办人审核");
@@ -313,8 +402,19 @@ function renderBatchResults(audits) {
     const operator = stageFor(audit, "OPERATOR", "操作员审核");
     return `<tr><td><strong>${escapeHtml(audit.application_no)}</strong><span>${escapeHtml(audit.company_name || "企业名称未保存")}</span></td><td>${riskIndicator(agent.risk_level, true)}</td><td>${escapeHtml(agent.opinion)}</td><td>${riskIndicator(company.risk_level, true)}</td><td>${escapeHtml(company.opinion)}</td><td>${riskIndicator(operator.risk_level, true)}</td><td>${escapeHtml(operator.opinion)}</td></tr>`;
   }).join("") : '<tr><td colspan="7">该任务尚无审核结果。</td></tr>';
-  $("#batchResultsPanel").classList.remove("hidden");
-  $("#batchResultsPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+  const panel = $("#batchResultsPanel");
+  const mode = $("#batchResultsMode");
+  panel.classList.remove("hidden");
+  panel.classList.toggle("showcase-mode", isShowcase);
+  mode.classList.toggle("hidden", !isShowcase);
+  mode.textContent = isShowcase ? "展示样例 · 非真实结果" : "";
+  if (!isShowcase && options.scroll !== false) {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function renderBatchShowcase() {
+  renderBatchResults(BATCH_SHOWCASE, { showcase: true, scroll: false });
 }
 
 async function loadJobs() {
@@ -373,6 +473,8 @@ function bindEvents() {
 async function init() {
   bindEvents();
   await Promise.all([loadHealth(), loadHistory(), loadBatchApplications(), loadJobs()]);
+  renderSingleShowcase();
+  renderBatchShowcase();
 }
 
 init();

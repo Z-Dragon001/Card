@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "海关制卡智能辅助审核系统"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     host: str = "127.0.0.1"
     port: int = 8000
     data_source_type: Literal["excel", "customs_api"] = "excel"

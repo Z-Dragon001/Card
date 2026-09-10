@@ -141,10 +141,15 @@ def test_frontend_assets_revalidate_after_upgrade(workbook_path, tmp_path):
     )
     with TestClient(create_app(settings)) as client:
         page = client.get("/")
-        stylesheet = client.get("/assets/styles.css?v=20260812.2")
+        stylesheet = client.get("/assets/styles.css?v=20260824.1")
+        script = client.get("/assets/app.js?v=20260824.1")
 
         assert page.status_code == 200
         assert page.headers["cache-control"] == "no-store"
-        assert "styles.css?v=20260812.2" in page.text
+        assert "styles.css?v=20260824.1" in page.text
+        assert "app.js?v=20260824.1" in page.text
         assert stylesheet.status_code == 200
         assert stylesheet.headers["cache-control"] == "no-cache, must-revalidate"
+        assert script.status_code == 200
+        assert "以下内容为虚构演示数据" in script.text
+        assert "展示样例 · 非真实结果" in script.text
