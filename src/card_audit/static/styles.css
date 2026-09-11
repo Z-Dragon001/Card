@@ -184,7 +184,8 @@ input:focus, textarea:focus, select:focus { border-color: #75a7ee; box-shadow: 0
 .stage-result-table thead th { color: #526174; background: #fbfcfe; font-size: 11px; }
 .stage-result-table thead th:first-child, .stage-result-table tbody th { width: 180px; }
 .stage-result-table tbody th { color: var(--navy); font-size: 13px; }
-.stage-opinion-head { margin-bottom: 10px; }
+.stage-opinion-head { display: flex; gap: 9px; align-items: center; margin-bottom: 10px; }
+.stage-mode-badge { padding: 4px 8px; border: 1px solid #efc56f; border-radius: 999px; color: #8a5500; background: #fff8e8; font-size: 10px; font-weight: 800; }
 .stage-result-table td p { margin: 0; color: #405066; font-size: 12px; line-height: 1.75; }
 .overall-opinion { padding: 18px; border-bottom: 1px solid var(--line); background: #f8fbff; }
 .overall-opinion strong { display: block; margin-bottom: 7px; font-size: 12px; }

@@ -48,6 +48,31 @@ STAGE_NAMES = {
     AuditStage.OPERATOR: "操作员审核",
 }
 
+OPERATOR_DEMO_RULES = STAGE_RULES[AuditStage.OPERATOR]
+
+OPERATOR_DEMO_STAGES = {
+    AuditStage.AGENT: AuditStageResult(
+        stage=AuditStage.AGENT,
+        stage_name=STAGE_NAMES[AuditStage.AGENT],
+        risk_level=RiskLevel.LOW,
+        opinion=(
+            "联系电话在近期申请中出现重复使用线索，暂未发现跨企业集中代办，"
+            "建议结合原始材料人工确认。"
+        ),
+        is_demo=True,
+    ),
+    AuditStage.COMPANY: AuditStageResult(
+        stage=AuditStage.COMPANY,
+        stage_name=STAGE_NAMES[AuditStage.COMPANY],
+        risk_level=RiskLevel.HIGH,
+        opinion=(
+            "企业成立时间较短且注册地址存在多企业共用线索；"
+            "企查查接口接入后应进一步核验登记状态和历史变更。"
+        ),
+        is_demo=True,
+    ),
+}
+
 
 class AuditService:
     def __init__(
@@ -88,23 +113,45 @@ class AuditService:
         record = self.data_source.get_application(request.application_no)
         enterprise_check = (
             self.enterprise_provider.check(record)
-            if request.include_enterprise_check
+            if request.include_enterprise_check and not request.operator_demo
             else EnterpriseCheck(
                 available=False,
                 provider="skipped",
-                message="本次审核未请求企业信息核验",
+                message=(
+                    "操作员演示模式不请求企业信息核验"
+                    if request.operator_demo
+                    else "本次审核未请求企业信息核验"
+                ),
             )
         )
         rule_results = self.rule_engine.run(
             record, self._association_index(), enterprise_check
         )
+        if request.operator_demo:
+            rule_results = [
+                item for item in rule_results if item.rule_id in OPERATOR_DEMO_RULES
+            ]
         risk_level = self._risk_level(rule_results)
-        stage_results = self._stage_results(rule_results)
-        summary = self.llm_provider.summarize(
-            record, rule_results, enterprise_check, risk_level
-        ) if request.include_llm_summary else self._rule_only_summary(
-            record, rule_results, enterprise_check, risk_level
+        stage_results = (
+            self._operator_demo_stage_results(rule_results)
+            if request.operator_demo
+            else self._stage_results(rule_results)
         )
+        if request.operator_demo:
+            summary = self._rule_only_summary(
+                record, rule_results, enterprise_check, risk_level
+            )
+            summary.risk_summary = (
+                f"本次演示仅对操作员环节执行真实审核。{summary.risk_summary}"
+                "经办人和公司审核为演示样例。"
+            )
+            summary.generated_by = "rules:operator-demo"
+        else:
+            summary = self.llm_provider.summarize(
+                record, rule_results, enterprise_check, risk_level
+            ) if request.include_llm_summary else self._rule_only_summary(
+                record, rule_results, enterprise_check, risk_level
+            )
         result = AuditResult(
             audit_id=str(uuid.uuid4()),
             application_no=record.application_no,
@@ -120,11 +167,27 @@ class AuditService:
             enterprise_check=enterprise_check,
             summary=summary,
             stage_results=stage_results,
+            audit_scope="operator_demo" if request.operator_demo else "full",
             created_at=datetime.now(UTC),
             rule_set_version=self.rule_engine.rule_set.version,
         )
         self.store.save_audit(result)
         return result
+
+    @classmethod
+    def _operator_demo_stage_results(
+        cls, results: list[RuleResult]
+    ) -> list[AuditStageResult]:
+        actual_operator = next(
+            item
+            for item in cls._stage_results(results)
+            if item.stage == AuditStage.OPERATOR
+        )
+        return [
+            OPERATOR_DEMO_STAGES[AuditStage.AGENT].model_copy(deep=True),
+            OPERATOR_DEMO_STAGES[AuditStage.COMPANY].model_copy(deep=True),
+            actual_operator,
+        ]
 
     @classmethod
     def _stage_results(cls, results: list[RuleResult]) -> list[AuditStageResult]:

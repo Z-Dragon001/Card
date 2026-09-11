@@ -57,6 +57,41 @@ def test_single_and_batch_audit_api(workbook_path, tmp_path):
         assert job.json()["job"]["completed"] == 2
 
 
+def test_operator_demo_uses_history_and_marks_other_stages_as_samples(
+    workbook_path, tmp_path
+):
+    settings = Settings(
+        excel_path=workbook_path,
+        system_db_path=tmp_path / "system.db",
+        snapshot_dir=tmp_path / "snapshots",
+        rule_config_path=ROOT / "config" / "rules.json",
+        llm_provider="disabled",
+        enterprise_provider="disabled",
+    )
+    with TestClient(create_app(settings)) as client:
+        response = client.post(
+            "/api/audits/single",
+            json={"application_no": "A001", "operator_demo": True},
+        )
+
+        assert response.status_code == 200
+        result = response.json()
+        assert result["audit_scope"] == "operator_demo"
+        assert {item["rule_id"] for item in result["rule_results"]} == {
+            "R002", "R003", "R004", "R015"
+        }
+        by_rule = {item["rule_id"]: item for item in result["rule_results"]}
+        assert by_rule["R002"]["status"] == "HIT"
+        assert by_rule["R002"]["evidence"][0]["company_count"] == 2
+        assert len(by_rule["R002"]["evidence"][0]["associated_companies"]) == 2
+        by_stage = {item["stage"]: item for item in result["stage_results"]}
+        assert by_stage["AGENT"]["is_demo"] is True
+        assert by_stage["COMPANY"]["is_demo"] is True
+        assert by_stage["OPERATOR"]["is_demo"] is False
+        assert by_stage["OPERATOR"]["hit_rule_ids"] == ["R002"]
+        assert result["risk_level"] == "HIGH"
+
+
 def test_human_decision_is_audited(workbook_path, tmp_path):
     settings = Settings(
         excel_path=workbook_path,
@@ -141,15 +176,17 @@ def test_frontend_assets_revalidate_after_upgrade(workbook_path, tmp_path):
     )
     with TestClient(create_app(settings)) as client:
         page = client.get("/")
-        stylesheet = client.get("/assets/styles.css?v=20260824.1")
-        script = client.get("/assets/app.js?v=20260824.1")
+        stylesheet = client.get("/assets/styles.css?v=20260911.1")
+        script = client.get("/assets/app.js?v=20260911.1")
 
         assert page.status_code == 200
         assert page.headers["cache-control"] == "no-store"
-        assert "styles.css?v=20260824.1" in page.text
-        assert "app.js?v=20260824.1" in page.text
+        assert "styles.css?v=20260911.1" in page.text
+        assert "app.js?v=20260911.1" in page.text
         assert stylesheet.status_code == 200
         assert stylesheet.headers["cache-control"] == "no-cache, must-revalidate"
         assert script.status_code == 200
         assert "以下内容为虚构演示数据" in script.text
         assert "展示样例 · 非真实结果" in script.text
+        assert "operator_demo: true" in script.text
+        assert "操作员审核使用当前 Excel 历史数据真实计算" in script.text

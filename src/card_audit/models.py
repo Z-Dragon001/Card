@@ -110,6 +110,7 @@ class AuditStageResult(BaseModel):
     stage_name: str
     risk_level: RiskLevel
     opinion: str
+    is_demo: bool = False
     rule_ids: list[str] = Field(default_factory=list)
     hit_rule_ids: list[str] = Field(default_factory=list)
     missing_rule_ids: list[str] = Field(default_factory=list)
@@ -130,6 +131,7 @@ class AuditResult(BaseModel):
     enterprise_check: EnterpriseCheck
     summary: AuditSummary
     stage_results: list[AuditStageResult] = Field(default_factory=list)
+    audit_scope: str = "full"
     created_at: datetime
     rule_set_version: str
 
@@ -138,6 +140,7 @@ class SingleAuditRequest(BaseModel):
     application_no: str
     include_enterprise_check: bool = True
     include_llm_summary: bool = True
+    operator_demo: bool = False
 
 
 class BatchAuditRequest(BaseModel):

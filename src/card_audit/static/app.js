@@ -15,6 +15,7 @@ const SINGLE_SHOWCASE = {
   application_time: "2026-08-20T09:30:00+08:00",
   created_at: "2026-08-24T10:18:00+08:00",
   rule_set_version: "1.0.0",
+  audit_scope: "showcase",
   risk_level: "HIGH",
   stage_results: [
     {
@@ -203,12 +204,17 @@ async function runAuditByApplicationNo(event) {
   try {
     const result = await api("/api/audits/single", {
       method: "POST",
-      body: JSON.stringify({ application_no: applicationNo, include_enterprise_check: true, include_llm_summary: true }),
+      body: JSON.stringify({
+        application_no: applicationNo,
+        include_enterprise_check: false,
+        include_llm_summary: false,
+        operator_demo: true,
+      }),
     });
     state.audit = result;
     renderAuditResult(result, []);
     await loadHistory();
-    toast("三个审核环节均已完成");
+    toast("操作员审核已完成；经办人和公司为演示样例");
   } catch (error) {
     toast(error.message);
   } finally {
@@ -230,6 +236,7 @@ function stageFor(result, stage, stageName) {
 
 function renderAuditResult(result, decisions = [], options = {}) {
   const isShowcase = options.showcase === true;
+  const isOperatorDemo = result.audit_scope === "operator_demo";
   const stages = [
     stageFor(result, "AGENT", "经办人审核"),
     stageFor(result, "COMPANY", "公司审核"),
@@ -239,7 +246,7 @@ function renderAuditResult(result, decisions = [], options = {}) {
   const missing = result.rule_results.filter((item) => ["NOT_EVALUATED", "ERROR"].includes(item.status)).length;
   $("#emptyDetail").classList.add("hidden");
   $("#applicationDetail").classList.remove("hidden");
-  $("#applicationDetail").classList.toggle("showcase-mode", isShowcase);
+  $("#applicationDetail").classList.toggle("showcase-mode", isShowcase || isOperatorDemo);
   $("#rerunAudit").classList.toggle("hidden", isShowcase);
   $("#detailNo").textContent = result.application_no;
   $("#detailCompany").textContent = result.company_name || "企业名称未保存";
@@ -251,19 +258,20 @@ function renderAuditResult(result, decisions = [], options = {}) {
   ].filter(Boolean).map((value) => `<span>${escapeHtml(value)}</span>`).join("");
   $("#auditResult").innerHTML = `
     ${isShowcase ? `<div class="showcase-notice" role="note"><span>展示样例</span><div><strong>以下内容为虚构演示数据，不是正式审核结论</strong><p>样例不会写入审核记录，也不会调用企查查或大模型接口。输入真实申请单号后将自动替换。</p></div></div>` : ""}
+    ${isOperatorDemo ? `<div class="showcase-notice" role="note"><span>部分演示</span><div><strong>操作员审核使用当前 Excel 历史数据真实计算</strong><p>经办人和公司审核暂用演示样例；企查查 API 接入后再切换为完整审核。</p></div></div>` : ""}
     <div class="result-head">
-      <div><strong>三阶段辅助审核结果</strong><div class="meta-row"><span>命中 ${hits} 项</span><span>未核验 ${missing} 项</span></div></div>
+      <div><strong>${isOperatorDemo ? "操作员真实审核 + 两环节演示" : "三阶段辅助审核结果"}</strong><div class="meta-row"><span>真实规则命中 ${hits} 项</span><span>未核验 ${missing} 项</span></div></div>
       ${riskIndicator(result.risk_level)}
     </div>
     <table class="stage-result-table">
       <thead><tr><th>审核环节</th><th>审核级别及审核意见</th></tr></thead>
       <tbody>${stages.map((stage) => `
-        <tr><th>${escapeHtml(stage.stage_name)}</th><td><div class="stage-opinion-head">${riskIndicator(stage.risk_level)}</div><p>${escapeHtml(stage.opinion)}</p></td></tr>
+        <tr><th>${escapeHtml(stage.stage_name)}</th><td><div class="stage-opinion-head">${riskIndicator(stage.risk_level)}${stage.is_demo ? '<span class="stage-mode-badge">演示样例</span>' : ""}</div><p>${escapeHtml(stage.opinion)}</p></td></tr>
       `).join("")}</tbody>
     </table>
-    <section class="overall-opinion"><strong>综合辅助意见</strong><p>${escapeHtml(result.summary.risk_summary)}</p></section>
+    <section class="overall-opinion"><strong>${isOperatorDemo ? "操作员审核综合意见" : "综合辅助意见"}</strong><p>${escapeHtml(result.summary.risk_summary)}</p></section>
     <details class="evidence-details">
-      <summary>查看命中规则、未核验项和详细依据</summary>
+      <summary>${isOperatorDemo ? "查看操作员真实规则和历史关联依据" : "查看命中规则、未核验项和详细依据"}</summary>
       <div class="rule-list">${result.rule_results.map((item) => `
         <article class="rule-result"><span class="rule-code">${escapeHtml(item.rule_id)}</span><div><strong>${escapeHtml(item.rule_name)}</strong><p>${escapeHtml(item.summary)}</p>${item.evidence.length ? `<details><summary>查看证据</summary><pre>${escapeHtml(JSON.stringify(item.evidence, null, 2))}</pre></details>` : ""}</div><span class="status-label status-${item.status}">${escapeHtml(statusText(item.status))}</span></article>
       `).join("")}</div>

@@ -115,7 +115,35 @@ class RuleEngine:
         key = person_key(record.operator_id, record.operator_name)
         if not key:
             return self._result(definition, RuleStatus.NOT_EVALUATED, "缺少操作员身份信息", required_data=["操作员姓名或证件号"])
-        return self._count_rule(definition, index.companies_by_operator[key], "company_count", "企业", "companies")
+        records = index.records_by_operator.get(key, [])
+        companies: dict[str, dict] = {}
+        for item in records:
+            company_key = item.unified_social_credit_code or item.company_name
+            company = companies.setdefault(
+                company_key,
+                {
+                    "company_name": item.company_name,
+                    "credit_code": item.unified_social_credit_code,
+                    "application_nos": [],
+                },
+            )
+            company["application_nos"].append(item.application_no)
+        threshold = int(definition.threshold.get("company_count", 2))
+        if len(companies) >= threshold:
+            associated_companies = sorted(
+                (
+                    {**company, "application_nos": sorted(set(company["application_nos"]))}
+                    for company in companies.values()
+                ),
+                key=lambda item: (item["company_name"], item["credit_code"]),
+            )
+            return self._result(
+                definition,
+                RuleStatus.HIT,
+                f"同一操作员在{len(companies)}家企业的历史申请中出现，存在代办、批量操作风险",
+                [{"company_count": len(companies), "associated_companies": associated_companies}],
+            )
+        return self._result(definition, RuleStatus.NOT_HIT, "未发现同一操作员关联多家企业")
 
     def _rule_legal_operator_cross_roles(self, definition, record, index, enterprise):
         legal_key = person_key(record.legal_person_id, record.legal_person_name)
