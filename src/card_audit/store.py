@@ -5,7 +5,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from card_audit.models import AuditResult, BatchJob, HumanDecision
+from card_audit.models import AuditResult, BatchJob, BusinessType, HumanDecision
 
 
 class AuditStore:
@@ -28,6 +28,7 @@ class AuditStore:
                 CREATE TABLE IF NOT EXISTS audit_results (
                     audit_id TEXT PRIMARY KEY,
                     application_no TEXT NOT NULL,
+                    business_type TEXT NOT NULL DEFAULT 'NEW',
                     company_name TEXT NOT NULL DEFAULT '',
                     application_status TEXT NOT NULL DEFAULT '',
                     application_time TEXT,
@@ -64,6 +65,7 @@ class AuditStore:
                 "company_name": "TEXT NOT NULL DEFAULT ''",
                 "application_status": "TEXT NOT NULL DEFAULT ''",
                 "application_time": "TEXT",
+                "business_type": "TEXT NOT NULL DEFAULT 'NEW'",
             }
             for name, definition in additions.items():
                 if name not in columns:
@@ -73,11 +75,13 @@ class AuditStore:
             connection.executescript(
                 """
                 CREATE INDEX IF NOT EXISTS idx_audit_application
-                    ON audit_results(application_no, created_at DESC);
+                    ON audit_results(business_type, application_no, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_audit_company
                     ON audit_results(company_name, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_audit_created
                     ON audit_results(created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_audit_business_application
+                    ON audit_results(business_type, application_no, created_at DESC);
                 """
             )
 
@@ -86,16 +90,19 @@ class AuditStore:
             connection.execute(
                 """
                 INSERT OR REPLACE INTO audit_results
-                (audit_id, application_no, company_name, application_status,
+                (audit_id, application_no, business_type, company_name, application_status,
                  application_time, source_version, risk_level, created_at, result_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     result.audit_id,
                     result.application_no,
+                    result.business_type.value,
                     result.company_name,
                     result.application_status,
-                    result.application_time.isoformat() if result.application_time else None,
+                    result.application_time.isoformat()
+                    if result.application_time
+                    else None,
                     result.source_version,
                     result.risk_level.value,
                     result.created_at.isoformat(),
@@ -128,13 +135,14 @@ class AuditStore:
         page: int = 1,
         page_size: int = 30,
         latest_only: bool = True,
+        business_type: BusinessType | None = None,
     ) -> tuple[list[dict], int]:
         where: list[str] = []
         parameters: list[object] = []
         if latest_only:
             where.append(
                 "a.audit_id = (SELECT b.audit_id FROM audit_results b "
-                "WHERE b.application_no = a.application_no "
+                "WHERE b.application_no = a.application_no AND b.business_type = a.business_type "
                 "ORDER BY b.created_at DESC, b.audit_id DESC LIMIT 1)"
             )
         query = query.strip()
@@ -148,6 +156,9 @@ class AuditStore:
         if application_status:
             where.append("a.application_status = ?")
             parameters.append(application_status)
+        if business_type is not None:
+            where.append("a.business_type = ?")
+            parameters.append(business_type.value)
         if date_from:
             where.append("a.created_at >= ?")
             parameters.append(f"{date_from}T00:00:00")
@@ -163,7 +174,7 @@ class AuditStore:
             ).fetchone()["total"]
             rows = connection.execute(
                 f"""
-                SELECT a.audit_id, a.application_no, a.company_name,
+                SELECT a.audit_id, a.application_no, a.business_type, a.company_name,
                        a.application_status, a.application_time, a.risk_level,
                        a.created_at, a.result_json
                 FROM audit_results a {clause}
@@ -179,10 +190,15 @@ class AuditStore:
                 {
                     "audit_id": row["audit_id"],
                     "application_no": row["application_no"],
+                    "business_type": row["business_type"],
                     "company_name": row["company_name"] or result.company_name,
-                    "application_status": row["application_status"] or result.application_status,
-                    "application_time": row["application_time"] or (
-                        result.application_time.isoformat() if result.application_time else None
+                    "application_status": row["application_status"]
+                    or result.application_status,
+                    "application_time": row["application_time"]
+                    or (
+                        result.application_time.isoformat()
+                        if result.application_time
+                        else None
                     ),
                     "risk_level": row["risk_level"],
                     "created_at": row["created_at"],
@@ -193,15 +209,17 @@ class AuditStore:
             )
         return items, total
 
-    def list_audit_versions(self, application_no: str) -> list[AuditResult]:
+    def list_audit_versions(
+        self, application_no: str, business_type: BusinessType = BusinessType.NEW
+    ) -> list[AuditResult]:
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT result_json FROM audit_results
-                WHERE application_no = ?
+                WHERE application_no = ? AND business_type = ?
                 ORDER BY created_at DESC, audit_id DESC
                 """,
-                (application_no,),
+                (application_no, business_type.value),
             ).fetchall()
         return [AuditResult.model_validate_json(row["result_json"]) for row in rows]
 

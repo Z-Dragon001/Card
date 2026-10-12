@@ -35,4 +35,3 @@ addopts = "-q"
 
 [tool.coverage.run]
 source = ["card_audit"]
-

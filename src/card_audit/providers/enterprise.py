@@ -5,11 +5,13 @@ from typing import Protocol
 import httpx
 
 from card_audit.config import Settings
+from card_audit.enterprise_cache import EnterpriseCacheStore
 from card_audit.models import ApplicationRecord, EnterpriseCheck
 
 
 class EnterpriseInfoProvider(Protocol):
-    def check(self, record: ApplicationRecord) -> EnterpriseCheck: ...
+    def check(self, record: ApplicationRecord) -> EnterpriseCheck:
+        ...
 
 
 class DisabledEnterpriseInfoProvider:
@@ -68,12 +70,48 @@ class HttpEnterpriseInfoProvider:
             )
 
 
-def build_enterprise_provider(settings: Settings) -> EnterpriseInfoProvider:
+class CachedEnterpriseInfoProvider:
+    def __init__(
+        self,
+        provider: EnterpriseInfoProvider,
+        cache: EnterpriseCacheStore,
+        api_code: str,
+    ) -> None:
+        self.provider = provider
+        self.cache = cache
+        self.api_code = api_code
+
+    def check(self, record: ApplicationRecord) -> EnterpriseCheck:
+        credit_code = record.unified_social_credit_code
+        if not credit_code:
+            return self.provider.check(record)
+        cached = self.cache.get_valid(credit_code, self.api_code)
+        if cached is not None:
+            result = EnterpriseCheck.model_validate(cached)
+            result.provider = f"{result.provider}:cache"
+            result.message = "使用企业信息本地缓存"
+            return result
+        result = self.provider.check(record)
+        self.cache.log_call(
+            credit_code, self.api_code, result.available, result.message
+        )
+        if result.available:
+            self.cache.put(credit_code, self.api_code, result.model_dump(mode="json"))
+        return result
+
+
+def build_enterprise_provider(
+    settings: Settings, cache: EnterpriseCacheStore | None = None
+) -> EnterpriseInfoProvider:
     if settings.enterprise_provider == "http":
-        return HttpEnterpriseInfoProvider(
+        provider: EnterpriseInfoProvider = HttpEnterpriseInfoProvider(
             settings.enterprise_base_url,
             settings.enterprise_api_key,
             settings.enterprise_timeout_seconds,
         )
+        if cache is not None:
+            provider = CachedEnterpriseInfoProvider(
+                provider, cache, settings.enterprise_api_code
+            )
+        return provider
     return DisabledEnterpriseInfoProvider()
-

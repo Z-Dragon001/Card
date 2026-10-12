@@ -11,6 +11,7 @@ from card_audit.models import (
     AuditSummary,
     EnterpriseCheck,
     RiskLevel,
+    RuleModelAnalysis,
     RuleResult,
     RuleStatus,
 )
@@ -18,13 +19,19 @@ from card_audit.normalization import mask
 
 
 class LLMProvider(Protocol):
+    def analyze_rule(
+        self, record: ApplicationRecord, rule_result: RuleResult
+    ) -> RuleModelAnalysis:
+        ...
+
     def summarize(
         self,
         record: ApplicationRecord,
         rule_results: list[RuleResult],
         enterprise_check: EnterpriseCheck,
         risk_level: RiskLevel,
-    ) -> AuditSummary: ...
+    ) -> AuditSummary:
+        ...
 
 
 def deterministic_summary(
@@ -64,6 +71,9 @@ def deterministic_summary(
 
 
 class DisabledLLMProvider:
+    def analyze_rule(self, record, rule_result):
+        return deterministic_rule_analysis(rule_result)
+
     def summarize(self, record, rule_results, enterprise_check, risk_level):
         return deterministic_summary(rule_results, risk_level)
 
@@ -83,13 +93,34 @@ class OpenAICompatibleLLMProvider:
         self.timeout = timeout
         self.allow_raw_pii = allow_raw_pii
 
-    def summarize(self, record, rule_results, enterprise_check, risk_level):
-        fallback = deterministic_summary(rule_results, risk_level)
+    def analyze_rule(self, record, rule_result):
+        fallback = deterministic_rule_analysis(rule_result)
         if not self.base_url:
             fallback.generated_by = "rules:model_url_missing"
             return fallback
+        application = self._application_payload(record)
+        payload = {
+            "application": application,
+            "rule_result": self._safe_rule_payload(rule_result),
+        }
+        system_prompt = (
+            "你是制卡辅助审核助手。仅分析当前一条规则及其证据，不得补造事实，"
+            "不得改变规则引擎给出的status和risk_level。只返回JSON，字段为"
+            "explanation、risk_points、suggested_actions。"
+        )
+        try:
+            parsed = self._request_json(system_prompt, payload)
+            analysis = RuleModelAnalysis.model_validate(parsed)
+            analysis.generated_by = f"llm:{self.model}"
+            return analysis
+        except (httpx.HTTPError, KeyError, ValueError, json.JSONDecodeError):
+            fallback.generated_by = "rules:model_fallback"
+            return fallback
+
+    def _application_payload(self, record: ApplicationRecord) -> dict:
         application = {
             "application_no": record.application_no,
+            "business_type": record.business_type.value,
             "company_name": record.company_name,
             "unified_social_credit_code": record.unified_social_credit_code,
             "agent_name": record.agent_name,
@@ -101,7 +132,12 @@ class OpenAICompatibleLLMProvider:
             "operator_name": record.operator_name,
             "operator_id": record.operator_id,
             "operator_phone": record.operator_phone,
+            "requested_card_types": [item.value for item in record.requested_card_types],
+            "operator_request_state": record.operator_request_state.value,
+            "operator_list_completeness": record.operator_list_completeness.value,
+            "operators": [operator.model_dump(mode="json") for operator in record.operators],
             "company_address": record.company_address,
+            "mailing_info": record.mailing_info,
         }
         if not self.allow_raw_pii:
             for key in (
@@ -113,10 +149,66 @@ class OpenAICompatibleLLMProvider:
                 "operator_phone",
             ):
                 application[key] = mask(application[key])
+            for operator in application["operators"]:
+                operator["person_id"] = mask(operator["person_id"])
+                operator["phone"] = mask(operator["phone"])
+        return application
+
+    def _safe_rule_payload(self, rule_result: RuleResult) -> dict:
+        payload = rule_result.model_dump(mode="json", exclude={"model_analysis"})
+        if self.allow_raw_pii:
+            return payload
+
+        def sanitize(value, key=""):
+            if isinstance(value, dict):
+                return {
+                    child_key: sanitize(child, child_key)
+                    for child_key, child in value.items()
+                }
+            if isinstance(value, list):
+                return [sanitize(child, key) for child in value]
+            if isinstance(value, str) and (
+                "phone" in key.lower() or key.lower().endswith("_id")
+            ):
+                return mask(value)
+            return value
+
+        return sanitize(payload)
+
+    def _request_json(self, system_prompt: str, payload: dict) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        response = httpx.post(
+            f"{self.base_url}/chat/completions",
+            headers=headers,
+            timeout=self.timeout,
+            json={
+                "model": self.model,
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {
+                        "role": "user",
+                        "content": json.dumps(payload, ensure_ascii=False),
+                    },
+                ],
+            },
+        )
+        response.raise_for_status()
+        return json.loads(response.json()["choices"][0]["message"]["content"])
+
+    def summarize(self, record, rule_results, enterprise_check, risk_level):
+        fallback = deterministic_summary(rule_results, risk_level)
+        if not self.base_url:
+            fallback.generated_by = "rules:model_url_missing"
+            return fallback
+        application = self._application_payload(record)
         payload = {
             "application": application,
             "rule_results": [
-                result.model_dump(mode="json") for result in rule_results
+                self._safe_rule_payload(result) for result in rule_results
             ],
             "enterprise_check": enterprise_check.model_dump(mode="json"),
             "computed_risk_level": risk_level.value,
@@ -128,27 +220,8 @@ class OpenAICompatibleLLMProvider:
             "suggested_actions、proposed_level。proposed_level必须是"
             "HIGH、MEDIUM_HIGH、LOW、NONE、UNKNOWN之一。"
         )
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
         try:
-            response = httpx.post(
-                f"{self.base_url}/chat/completions",
-                headers=headers,
-                timeout=self.timeout,
-                json={
-                    "model": self.model,
-                    "temperature": 0,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-                    ],
-                },
-            )
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"]
-            parsed = json.loads(content)
+            parsed = self._request_json(system_prompt, payload)
             summary = AuditSummary.model_validate(parsed)
             summary.proposed_level = risk_level
             summary.generated_by = f"llm:{self.model}"
@@ -156,6 +229,24 @@ class OpenAICompatibleLLMProvider:
         except (httpx.HTTPError, KeyError, ValueError, json.JSONDecodeError):
             fallback.generated_by = "rules:model_fallback"
             return fallback
+
+
+def deterministic_rule_analysis(rule_result: RuleResult) -> RuleModelAnalysis:
+    actions = {
+        RuleStatus.HIT: ["核对该规则证据对应的历史申请原始记录", "由审核人员确认是否存在合理业务解释"],
+        RuleStatus.NOT_EVALUATED: ["补充规则所需数据后重新审核"],
+        RuleStatus.ERROR: ["检查规则执行日志后重新审核"],
+        RuleStatus.NOT_HIT: ["保留规则计算结果供审核人员确认"],
+        RuleStatus.NOT_APPLICABLE: ["本规则对当前申请不适用，无需补充操作员信息"],
+    }
+    return RuleModelAnalysis(
+        explanation=rule_result.summary,
+        risk_points=[rule_result.summary]
+        if rule_result.status == RuleStatus.HIT
+        else [],
+        suggested_actions=actions[rule_result.status],
+        generated_by="rules",
+    )
 
 
 def build_llm_provider(settings: Settings) -> LLMProvider:

@@ -18,6 +18,7 @@ class RiskLevel(StrEnum):
 class RuleStatus(StrEnum):
     HIT = "HIT"
     NOT_HIT = "NOT_HIT"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
     NOT_EVALUATED = "NOT_EVALUATED"
     ERROR = "ERROR"
 
@@ -28,9 +29,42 @@ class AuditStage(StrEnum):
     OPERATOR = "OPERATOR"
 
 
+class BusinessType(StrEnum):
+    NEW = "NEW"
+    CANCEL = "CANCEL"
+
+
+class RequestedCardType(StrEnum):
+    LEGAL = "LEGAL"
+    OPERATOR = "OPERATOR"
+
+
+class OperatorRequestState(StrEnum):
+    NONE = "NONE"
+    REQUESTED = "REQUESTED"
+    UNKNOWN = "UNKNOWN"
+
+
+class OperatorListCompleteness(StrEnum):
+    COMPLETE = "COMPLETE"
+    PARTIAL = "PARTIAL"
+    UNKNOWN = "UNKNOWN"
+
+
+class OperatorApplicant(BaseModel):
+    sequence: int
+    name: str = ""
+    person_id: str = ""
+    phone: str = ""
+    card_no: str = ""
+    source_sheet: str = ""
+    source_row: int | None = None
+
+
 class ApplicationRecord(BaseModel):
     record_id: str
     application_no: str
+    business_type: BusinessType = BusinessType.NEW
     unified_social_credit_code: str = ""
     company_name: str = ""
     application_type: str = ""
@@ -38,6 +72,8 @@ class ApplicationRecord(BaseModel):
     data_source: str = ""
     application_status: str = ""
     application_time: datetime | None = None
+    cancellation_time: datetime | None = None
+    established_at: datetime | None = None
     issuing_agency: str = ""
     legal_card_no: str = ""
     operator_card_no: str = ""
@@ -51,12 +87,17 @@ class ApplicationRecord(BaseModel):
     operator_name: str = ""
     operator_id: str = ""
     operator_phone: str = ""
+    requested_card_types: list[RequestedCardType] = Field(default_factory=list)
+    operator_request_state: OperatorRequestState = OperatorRequestState.UNKNOWN
+    operator_list_completeness: OperatorListCompleteness = OperatorListCompleteness.UNKNOWN
+    operators: list[OperatorApplicant] = Field(default_factory=list)
     mailing_info: str = ""
     government_check_status: str = ""
     face_check_status: str = ""
     seal_check_status: str = ""
     signature_check_status: str = ""
     source_row: int
+    source_sheet: str = ""
     source_version: str
     raw_data: dict[str, Any] = Field(default_factory=dict)
     data_warnings: list[str] = Field(default_factory=list)
@@ -70,6 +111,51 @@ class DataSourceInfo(BaseModel):
     record_count: int = 0
     duplicate_application_nos: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    business_type: BusinessType | None = None
+
+
+class RuleModelAnalysis(BaseModel):
+    explanation: str
+    risk_points: list[str] = Field(default_factory=list)
+    suggested_actions: list[str] = Field(default_factory=list)
+    generated_by: str = "rules"
+
+
+class EvidenceSubject(BaseModel):
+    """A traceable person occurrence linked to an application record."""
+
+    relation: str = "HISTORY"
+    role: str = ""
+    name: str = ""
+    person_id: str = ""
+    phone: str = ""
+    application_no: str = ""
+    company_name: str = ""
+    unified_social_credit_code: str = ""
+    application_time: datetime | None = None
+    source_sheet: str = ""
+    source_row: int | None = None
+
+
+class RuleEvidenceTrace(BaseModel):
+    """Structured evidence for a rule hit, suitable for UI rendering."""
+
+    evidence_type: str
+    trigger: dict[str, Any] = Field(default_factory=dict)
+    current_subject: EvidenceSubject | None = None
+    related_subjects: list[EvidenceSubject] = Field(default_factory=list)
+
+
+class RuleStageFinding(BaseModel):
+    stage: AuditStage
+    subject_role: str
+    status: RuleStatus
+    risk_level: RiskLevel
+    summary: str
+    subject_ref: str = ""
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+    trace: list[RuleEvidenceTrace] = Field(default_factory=list)
+    required_data: list[str] = Field(default_factory=list)
 
 
 class RuleResult(BaseModel):
@@ -79,9 +165,12 @@ class RuleResult(BaseModel):
     risk_level: RiskLevel
     summary: str
     evidence: list[dict[str, Any]] = Field(default_factory=list)
+    trace: list[RuleEvidenceTrace] = Field(default_factory=list)
     required_data: list[str] = Field(default_factory=list)
     source: str = "EXCEL"
     rule_version: str = "1.0.0"
+    stage_findings: list[RuleStageFinding] = Field(default_factory=list)
+    model_analysis: RuleModelAnalysis | None = None
 
 
 class EnterpriseCheck(BaseModel):
@@ -110,15 +199,30 @@ class AuditStageResult(BaseModel):
     stage_name: str
     risk_level: RiskLevel
     opinion: str
+    applicable: bool = True
+    applicability_reason: str = ""
     is_demo: bool = False
     rule_ids: list[str] = Field(default_factory=list)
     hit_rule_ids: list[str] = Field(default_factory=list)
     missing_rule_ids: list[str] = Field(default_factory=list)
+    rule_results: list["AuditStageRuleResult"] = Field(default_factory=list)
+
+
+class AuditStageRuleResult(BaseModel):
+    rule_id: str
+    rule_name: str
+    status: RuleStatus
+    risk_level: RiskLevel
+    summary: str
+    subject_role: str = ""
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
+    trace: list[RuleEvidenceTrace] = Field(default_factory=list)
 
 
 class AuditResult(BaseModel):
     audit_id: str
     application_no: str
+    business_type: BusinessType = BusinessType.NEW
     company_name: str = ""
     unified_social_credit_code: str = ""
     application_time: datetime | None = None
@@ -126,6 +230,11 @@ class AuditResult(BaseModel):
     record_id: str
     source_version: str
     source_row: int
+    source_sheet: str = ""
+    requested_card_types: list[RequestedCardType] = Field(default_factory=list)
+    operator_request_state: OperatorRequestState = OperatorRequestState.UNKNOWN
+    operator_list_completeness: OperatorListCompleteness = OperatorListCompleteness.UNKNOWN
+    operators: list[OperatorApplicant] = Field(default_factory=list)
     risk_level: RiskLevel
     rule_results: list[RuleResult]
     enterprise_check: EnterpriseCheck
@@ -138,13 +247,14 @@ class AuditResult(BaseModel):
 
 class SingleAuditRequest(BaseModel):
     application_no: str
+    business_type: BusinessType = BusinessType.NEW
     include_enterprise_check: bool = True
     include_llm_summary: bool = True
-    operator_demo: bool = False
 
 
 class BatchAuditRequest(BaseModel):
     application_nos: list[str] = Field(min_length=1)
+    business_type: BusinessType = BusinessType.NEW
     include_enterprise_check: bool = True
     include_llm_summary: bool = True
 
@@ -153,6 +263,7 @@ class BatchJob(BaseModel):
     job_id: str
     status: str
     total: int
+    business_type: BusinessType = BusinessType.NEW
     completed: int = 0
     failed: int = 0
     high_risk: int = 0
@@ -185,6 +296,9 @@ class RuleDefinition(BaseModel):
     description: str = ""
     required_fields: list[str] = Field(default_factory=list)
     threshold: dict[str, Any] = Field(default_factory=dict)
+    business_types: list[BusinessType] = Field(
+        default_factory=lambda: [BusinessType.NEW, BusinessType.CANCEL]
+    )
 
 
 class RuleSet(BaseModel):

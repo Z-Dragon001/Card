@@ -17,11 +17,18 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "海关制卡智能辅助审核系统"
-    app_version: str = "0.3.0"
+    app_version: str = "0.4.0"
     host: str = "127.0.0.1"
-    port: int = 8000
-    data_source_type: Literal["excel", "customs_api"] = "excel"
+    port: int = 8010
+    data_source_type: Literal["excel", "database", "customs_api"] = "excel"
     excel_path: Path = Path("data/applications.xlsx")
+    new_excel_path: Path | None = None
+    cancel_excel_path: Path | None = None
+    business_db_path: Path = Path("data/business.db")
+    new_history_excel_path: Path | None = None
+    new_pending_excel_path: Path | None = None
+    cancel_history_excel_path: Path | None = None
+    cancel_pending_excel_path: Path | None = None
     customs_api_base_url: str = ""
     customs_api_api_key: str = ""
     customs_api_timeout_seconds: float = Field(default=30, ge=1, le=300)
@@ -40,6 +47,9 @@ class Settings(BaseSettings):
     enterprise_base_url: str = ""
     enterprise_api_key: str = ""
     enterprise_timeout_seconds: float = Field(default=20, ge=1, le=120)
+    enterprise_cache_db_path: Path = Path("data/enterprise_cache.db")
+    enterprise_cache_ttl_days: int = Field(default=30, ge=1, le=365)
+    enterprise_api_code: str = "410"
 
     batch_max_workers: int = Field(default=2, ge=1, le=8)
     batch_max_records: int = Field(default=5000, ge=1, le=100_000)

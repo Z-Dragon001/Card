@@ -12,6 +12,7 @@ from card_audit.api import router
 from card_audit.audit_service import AuditService
 from card_audit.config import Settings, get_settings
 from card_audit.data_sources import build_data_source
+from card_audit.enterprise_cache import EnterpriseCacheStore
 from card_audit.providers import build_enterprise_provider, build_llm_provider
 from card_audit.rules import RuleEngine
 from card_audit.store import AuditStore
@@ -36,15 +37,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="Excel只读、规则可审计、模型可替换的制卡辅助审核系统",
+        description="业务表只读导入、规则可审计、模型可替换的制卡辅助审核系统",
         lifespan=lifespan,
     )
     data_source = build_data_source(settings)
     store = AuditStore(settings.system_db_path)
+    enterprise_cache = EnterpriseCacheStore(
+        settings.enterprise_cache_db_path, settings.enterprise_cache_ttl_days
+    )
     audit_service = AuditService(
         data_source=data_source,
         rule_engine=RuleEngine(settings.rule_config_path),
-        enterprise_provider=build_enterprise_provider(settings),
+        enterprise_provider=build_enterprise_provider(settings, enterprise_cache),
         llm_provider=build_llm_provider(settings),
         store=store,
         batch_max_workers=settings.batch_max_workers,
@@ -52,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.data_source = data_source
     app.state.store = store
+    app.state.enterprise_cache = enterprise_cache
     app.state.audit_service = audit_service
     app.include_router(router)
 

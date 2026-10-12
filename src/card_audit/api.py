@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 
 from card_audit.models import (
     BatchAuditRequest,
+    BusinessType,
     HumanDecisionRequest,
     SingleAuditRequest,
 )
@@ -15,7 +16,11 @@ router = APIRouter(prefix="/api")
 
 
 def _services(request: Request):
-    return request.app.state.data_source, request.app.state.audit_service, request.app.state.store
+    return (
+        request.app.state.data_source,
+        request.app.state.audit_service,
+        request.app.state.store,
+    )
 
 
 @router.get("/health")
@@ -27,14 +32,15 @@ def health(request: Request):
         "app": request.app.title,
         "version": request.app.version,
         "data_source": info,
+        "data_sources": data_source.infos(),
     }
 
 
 @router.post("/data-source/refresh")
-def refresh_data_source(request: Request):
+def refresh_data_source(request: Request, business_type: BusinessType | None = None):
     data_source, audit_service, _ = _services(request)
     try:
-        info = data_source.refresh(force=True)
+        info = data_source.refresh(force=True, business_type=business_type)
         audit_service.invalidate_index()
         return info
     except (ValueError, OSError) as exc:
@@ -50,26 +56,41 @@ def list_applications(
     application_status: str = "",
     date_from: date | None = None,
     date_to: date | None = None,
+    business_type: BusinessType = BusinessType.NEW,
 ):
     data_source, _, _ = _services(request)
     try:
         items, total = data_source.list_applications(
-            query, page, page_size, application_status, date_from, date_to
+            query,
+            page,
+            page_size,
+            application_status,
+            date_from,
+            date_to,
+            business_type,
         )
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="Excel 数据源尚未配置") from exc
+        raise HTTPException(status_code=503, detail="业务数据源尚未配置") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/applications/{application_no}")
-def get_application(application_no: str, request: Request):
+def get_application(
+    application_no: str,
+    request: Request,
+    business_type: BusinessType = BusinessType.NEW,
+):
     data_source, _, _ = _services(request)
     try:
-        return data_source.get_application(application_no)
+        return data_source.get_application(application_no, business_type)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail="Excel 数据源尚未配置") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/audits/single")
@@ -81,6 +102,8 @@ def audit_single(payload: SingleAuditRequest, request: Request):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail="Excel 数据源尚未配置") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/audits")
@@ -100,6 +123,7 @@ def search_audit_history(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=30, ge=1, le=200),
     latest_only: bool = True,
+    business_type: BusinessType | None = None,
 ):
     _, _, store = _services(request)
     items, total = store.search_audits(
@@ -111,14 +135,19 @@ def search_audit_history(
         page=page,
         page_size=page_size,
         latest_only=latest_only,
+        business_type=business_type,
     )
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
 @router.get("/audits/by-application/{application_no}")
-def audit_versions(application_no: str, request: Request):
+def audit_versions(
+    application_no: str,
+    request: Request,
+    business_type: BusinessType = BusinessType.NEW,
+):
     _, _, store = _services(request)
-    items = store.list_audit_versions(application_no)
+    items = store.list_audit_versions(application_no, business_type)
     return {"items": items, "total": len(items)}
 
 
@@ -141,7 +170,9 @@ def save_decision(audit_id: str, payload: HumanDecisionRequest, request: Request
         raise HTTPException(status_code=404, detail="审核结果不存在")
     allowed = {"无异常", "进一步核查", "退回补充材料"}
     if payload.decision not in allowed:
-        raise HTTPException(status_code=422, detail=f"人工结论必须为：{'、'.join(sorted(allowed))}")
+        raise HTTPException(
+            status_code=422, detail=f"人工结论必须为：{'、'.join(sorted(allowed))}"
+        )
     return store.save_decision(
         audit_id, payload.decision, payload.comment, payload.reviewer
     )
@@ -162,7 +193,10 @@ def create_batch(
             detail=f"单次批量审核最多 {settings.batch_max_records} 条",
         )
     payload.application_nos = application_nos
-    job = audit_service.create_batch(payload)
+    try:
+        job = audit_service.create_batch(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     background_tasks.add_task(audit_service.run_batch, job.job_id, payload)
     return job
 

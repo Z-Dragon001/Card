@@ -57,6 +57,19 @@ def address(value: Any) -> str:
     return re.sub(r"(寄送地址|邮寄地址|收件地址|地址)", "", value)
 
 
+def mailing_address(value: Any, removable_values: tuple[str, ...] = ()) -> str:
+    """Extract a comparable address from a free-form mailing field."""
+    raw = text(value)
+    if not raw:
+        return ""
+    raw = re.sub(r"(?:收件人|联系人|联系电话|手机|电话)[:：]?", "", raw)
+    raw = re.sub(r"(?:\+?86[- ]?)?1\d{10}", "", raw)
+    for removable in removable_values:
+        if removable:
+            raw = raw.replace(text(removable), "")
+    return address(raw)
+
+
 def region(value: Any) -> str:
     raw = text(value)
     matches = re.findall(r"[^省市区县]{1,12}(?:省|市|区|县)", raw)
@@ -101,4 +114,3 @@ def mask(value: str, keep_start: int = 2, keep_end: int = 2) -> str:
     if len(value) <= keep_start + keep_end:
         return "*" * len(value)
     return f"{value[:keep_start]}{'*' * (len(value) - keep_start - keep_end)}{value[-keep_end:]}"
-
