@@ -14,6 +14,11 @@ from card_audit.models import BusinessType
 
 
 def build_data_source(settings: Settings) -> ApplicationDataSource:
+    if settings.data_source_type == "spider":
+        from card_audit.data_sources.spider import SpiderApplicationDataSource
+        if settings.spider_db_path.resolve() == settings.system_db_path.resolve():
+            raise ValueError("业务数据库与审核数据库必须分开存储")
+        return SpiderApplicationDataSource(settings.spider_data_dir, settings.spider_db_path)
     if settings.data_source_type == "customs_api":
         return BusinessDataSourceRouter(
             {

@@ -12,6 +12,7 @@ htmlcov/
 # Business data and runtime state must never enter source control.
 # Ignore the whole directory: extension whitelists leak new formats silently.
 data/
+spider_data/
 
 # Local development and analysis artifacts.
 .codex_tmp/

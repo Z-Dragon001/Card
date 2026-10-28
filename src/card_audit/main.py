@@ -16,6 +16,8 @@ from card_audit.enterprise_cache import EnterpriseCacheStore
 from card_audit.providers import build_enterprise_provider, build_llm_provider
 from card_audit.rules import RuleEngine
 from card_audit.store import AuditStore
+from card_audit.risk_lists import RiskListStore
+from card_audit.management_api import router as management_router
 
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -42,12 +44,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     data_source = build_data_source(settings)
     store = AuditStore(settings.system_db_path)
+    risk_store = RiskListStore(settings.system_db_path)
+    for job in store.list_batches(100000):
+        if job.status in {'RUNNING','PENDING'}:
+            job.status = 'INTERRUPTED'
+            store.save_batch(job)
     enterprise_cache = EnterpriseCacheStore(
         settings.enterprise_cache_db_path, settings.enterprise_cache_ttl_days
     )
     audit_service = AuditService(
         data_source=data_source,
-        rule_engine=RuleEngine(settings.rule_config_path),
+        rule_engine=RuleEngine(settings.rule_config_path,risk_store),
         enterprise_provider=build_enterprise_provider(settings, enterprise_cache),
         llm_provider=build_llm_provider(settings),
         store=store,
@@ -56,9 +63,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.data_source = data_source
     app.state.store = store
+    app.state.risk_store = risk_store
     app.state.enterprise_cache = enterprise_cache
     app.state.audit_service = audit_service
     app.include_router(router)
+    app.include_router(management_router)
 
     @app.middleware("http")
     async def security_headers(request, call_next):

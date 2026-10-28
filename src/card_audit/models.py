@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any
 
@@ -31,7 +31,9 @@ class AuditStage(StrEnum):
 
 class BusinessType(StrEnum):
     NEW = "NEW"
+    REPLACE = "REPLACE"
     CANCEL = "CANCEL"
+    CHANGE = "CHANGE"
 
 
 class RequestedCardType(StrEnum):
@@ -57,6 +59,8 @@ class OperatorApplicant(BaseModel):
     person_id: str = ""
     phone: str = ""
     card_no: str = ""
+    document_type: str = ""
+    raw_data: dict[str, Any] = Field(default_factory=dict)
     source_sheet: str = ""
     source_row: int | None = None
 
@@ -81,6 +85,8 @@ class ApplicationRecord(BaseModel):
     agent_id: str = ""
     agent_phone: str = ""
     company_address: str = ""
+    company_address_region: str = ""
+    source_file: str = ""
     legal_person_name: str = ""
     legal_person_id: str = ""
     legal_person_phone: str = ""
@@ -156,6 +162,7 @@ class RuleStageFinding(BaseModel):
     evidence: list[dict[str, Any]] = Field(default_factory=list)
     trace: list[RuleEvidenceTrace] = Field(default_factory=list)
     required_data: list[str] = Field(default_factory=list)
+    model_analysis: RuleModelAnalysis | None = None
 
 
 class RuleResult(BaseModel):
@@ -206,6 +213,16 @@ class AuditStageResult(BaseModel):
     hit_rule_ids: list[str] = Field(default_factory=list)
     missing_rule_ids: list[str] = Field(default_factory=list)
     rule_results: list["AuditStageRuleResult"] = Field(default_factory=list)
+    operator_results: list["OperatorAuditResult"] = Field(default_factory=list)
+
+
+class OperatorAuditResult(BaseModel):
+    sequence: int
+    name: str = ""
+    person_id: str = ""
+    risk_level: RiskLevel
+    opinion: str
+    rule_results: list["AuditStageRuleResult"] = Field(default_factory=list)
 
 
 class AuditStageRuleResult(BaseModel):
@@ -217,6 +234,8 @@ class AuditStageRuleResult(BaseModel):
     subject_role: str = ""
     evidence: list[dict[str, Any]] = Field(default_factory=list)
     trace: list[RuleEvidenceTrace] = Field(default_factory=list)
+    subject_ref: str = ""
+    model_analysis: RuleModelAnalysis | None = None
 
 
 class AuditResult(BaseModel):
@@ -243,6 +262,13 @@ class AuditResult(BaseModel):
     audit_scope: str = "full"
     created_at: datetime
     rule_set_version: str
+    origin: str = "SINGLE"
+    job_id: str = ""
+    audit_count: int = 1
+    origin_sequence: int = 1
+    execution_status: str = "COMPLETED"
+    application_fingerprint: str = ""
+    application_snapshot: dict[str, Any] = Field(default_factory=dict)
 
 
 class SingleAuditRequest(BaseModel):
@@ -253,10 +279,14 @@ class SingleAuditRequest(BaseModel):
 
 
 class BatchAuditRequest(BaseModel):
-    application_nos: list[str] = Field(min_length=1)
+    application_nos: list[str] = Field(default_factory=list)
     business_type: BusinessType = BusinessType.NEW
     include_enterprise_check: bool = True
     include_llm_summary: bool = True
+    application_status: str = ""
+    date_from: date | None = None
+    date_to: date | None = None
+    query: str = ""
 
 
 class BatchJob(BaseModel):
@@ -271,6 +301,8 @@ class BatchJob(BaseModel):
     updated_at: datetime
     audit_ids: list[str] = Field(default_factory=list)
     errors: list[dict[str, str]] = Field(default_factory=list)
+    filters: dict[str, Any] = Field(default_factory=dict)
+    application_nos: list[str] = Field(default_factory=list)
 
 
 class HumanDecisionRequest(BaseModel):
@@ -296,6 +328,10 @@ class RuleDefinition(BaseModel):
     description: str = ""
     required_fields: list[str] = Field(default_factory=list)
     threshold: dict[str, Any] = Field(default_factory=dict)
+    stage: AuditStage = AuditStage.COMPANY
+    order: int = 0
+    implemented: bool = True
+    fixed_risk: bool = False
     business_types: list[BusinessType] = Field(
         default_factory=lambda: [BusinessType.NEW, BusinessType.CANCEL]
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 
@@ -10,6 +11,7 @@ from card_audit.models import (
     HumanDecisionRequest,
     SingleAuditRequest,
 )
+from card_audit.review_state import history_freshness
 
 
 router = APIRouter(prefix="/api")
@@ -124,8 +126,11 @@ def search_audit_history(
     page_size: int = Query(default=30, ge=1, le=200),
     latest_only: bool = True,
     business_type: BusinessType | None = None,
+    origin: Literal['SINGLE','BATCH'] = 'SINGLE',
 ):
     _, _, store = _services(request)
+    if date_from and date_to and date_from>date_to:
+        raise HTTPException(422,'开始日期不能晚于结束日期')
     items, total = store.search_audits(
         query=query,
         risk_level=risk_level,
@@ -136,7 +141,11 @@ def search_audit_history(
         page_size=page_size,
         latest_only=latest_only,
         business_type=business_type,
+        origin=origin,
     )
+    for item in items:
+        result=store.get_audit(item['audit_id'])
+        item['review_state']=history_freshness(request.app.state.data_source,item['application_no'],BusinessType(item['business_type']),result)
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
@@ -145,9 +154,10 @@ def audit_versions(
     application_no: str,
     request: Request,
     business_type: BusinessType = BusinessType.NEW,
+    origin: Literal['SINGLE','BATCH'] = 'SINGLE',
 ):
     _, _, store = _services(request)
-    items = store.list_audit_versions(application_no, business_type)
+    items = store.list_audit_versions(application_no, business_type,origin)
     return {"items": items, "total": len(items)}
 
 
@@ -160,6 +170,7 @@ def get_audit(audit_id: str, request: Request):
     return {
         "result": result,
         "decisions": store.get_decisions(audit_id),
+        "review_state": history_freshness(request.app.state.data_source,result.application_no,result.business_type,result),
     }
 
 
@@ -194,6 +205,7 @@ def create_batch(
         )
     payload.application_nos = application_nos
     try:
+        payload = audit_service.resolve_batch(payload,settings.batch_max_records)
         job = audit_service.create_batch(payload)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -208,12 +220,12 @@ def list_batch_jobs(request: Request, limit: int = Query(default=20, ge=1, le=10
 
 
 @router.get("/audit-jobs/{job_id}")
-def get_batch_job(job_id: str, request: Request):
+def get_batch_job(job_id: str, request: Request,include_audits:bool=True):
     _, _, store = _services(request)
     job = store.get_batch(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="批量任务不存在")
-    audits = [store.get_audit(audit_id) for audit_id in job.audit_ids]
+    audits = [store.get_audit(audit_id) for audit_id in job.audit_ids] if include_audits else []
     return {"job": job, "audits": [item for item in audits if item]}
 
 

@@ -1,4 +1,0 @@
-命令行：
-python spider_0.py        # 不传参数，默认抓 3 条
-python spider_0.py 50     # 抓 50 条
-python spider_0.py 200    # 抓 200 条

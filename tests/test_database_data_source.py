@@ -100,10 +100,8 @@ def test_database_uses_pending_tables_and_cross_checks_new_history(tmp_path: Pat
     assert audit.status_code == 200
     result = audit.json()
     by_rule = {item["rule_id"]: item for item in result["rule_results"]}
-    assert by_rule["R009"]["status"] == "HIT"
-    assert by_rule["R009"]["evidence"][0]["new_application_no"] == "N001"
-    assert by_rule["R009"]["evidence"][0]["days_between"] == 90
-    assert by_rule["R010"]["status"] == "NOT_EVALUATED"
+    assert result["risk_level"] == "UNKNOWN"
+    assert by_rule["PENDING"]["status"] == "NOT_EVALUATED"
 
     with sqlite3.connect(database_path) as connection:
         roles = dict(

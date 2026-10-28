@@ -17,10 +17,12 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "海关制卡智能辅助审核系统"
-    app_version: str = "0.4.0"
+    app_version: str = "1.0.0"
     host: str = "127.0.0.1"
     port: int = 8010
-    data_source_type: Literal["excel", "database", "customs_api"] = "excel"
+    data_source_type: Literal["spider", "excel", "database", "customs_api"] = "spider"
+    spider_data_dir: Path = Path("spider_data")
+    spider_db_path: Path = Path("data/spider_business.db")
     excel_path: Path = Path("data/applications.xlsx")
     new_excel_path: Path | None = None
     cancel_excel_path: Path | None = None
@@ -32,7 +34,7 @@ class Settings(BaseSettings):
     customs_api_base_url: str = ""
     customs_api_api_key: str = ""
     customs_api_timeout_seconds: float = Field(default=30, ge=1, le=300)
-    system_db_path: Path = Path("data/system.db")
+    system_db_path: Path = Path("data/audit_v2.db")
     snapshot_dir: Path = Path("data/snapshots")
     rule_config_path: Path = Path("config/rules.json")
 

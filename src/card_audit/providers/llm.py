@@ -113,7 +113,7 @@ class OpenAICompatibleLLMProvider:
             analysis = RuleModelAnalysis.model_validate(parsed)
             analysis.generated_by = f"llm:{self.model}"
             return analysis
-        except (httpx.HTTPError, KeyError, ValueError, json.JSONDecodeError):
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
             fallback.generated_by = "rules:model_fallback"
             return fallback
 
@@ -135,7 +135,7 @@ class OpenAICompatibleLLMProvider:
             "requested_card_types": [item.value for item in record.requested_card_types],
             "operator_request_state": record.operator_request_state.value,
             "operator_list_completeness": record.operator_list_completeness.value,
-            "operators": [operator.model_dump(mode="json") for operator in record.operators],
+            "operators": [operator.model_dump(mode="json",exclude={'raw_data'}) for operator in record.operators],
             "company_address": record.company_address,
             "mailing_info": record.mailing_info,
         }
@@ -155,20 +155,20 @@ class OpenAICompatibleLLMProvider:
         return application
 
     def _safe_rule_payload(self, rule_result: RuleResult) -> dict:
-        payload = rule_result.model_dump(mode="json", exclude={"model_analysis"})
-        if self.allow_raw_pii:
-            return payload
+        payload = rule_result.model_dump(mode="json", exclude={"model_analysis","stage_findings"})
 
         def sanitize(value, key=""):
             if isinstance(value, dict):
                 return {
                     child_key: sanitize(child, child_key)
                     for child_key, child in value.items()
+                    if child_key not in {'raw_data','application_snapshot','match_key'}
                 }
             if isinstance(value, list):
-                return [sanitize(child, key) for child in value]
-            if isinstance(value, str) and (
-                "phone" in key.lower() or key.lower().endswith("_id")
+                sample=value[:25] if key in {'related_applications','related_subjects','values'} else value
+                return [sanitize(child, key) for child in sample]
+            if isinstance(value, str) and not self.allow_raw_pii and (
+                "phone" in key.lower() or key.lower().endswith("_id") or key in {'identifier','values'}
             ):
                 return mask(value)
             return value
@@ -226,7 +226,7 @@ class OpenAICompatibleLLMProvider:
             summary.proposed_level = risk_level
             summary.generated_by = f"llm:{self.model}"
             return summary
-        except (httpx.HTTPError, KeyError, ValueError, json.JSONDecodeError):
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
             fallback.generated_by = "rules:model_fallback"
             return fallback
 

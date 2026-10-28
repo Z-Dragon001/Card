@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, datetime
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 from card_audit.models import AuditResult, BatchJob, BusinessType, HumanDecision
+from card_audit.review_state import application_fingerprint
 
 
 class AuditStore:
@@ -14,12 +16,17 @@ class AuditStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self):
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA foreign_keys=ON")
-        return connection
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def _initialize(self) -> None:
         with self._connect() as connection:
@@ -62,10 +69,15 @@ class AuditStore:
                 for row in connection.execute("PRAGMA table_info(audit_results)")
             }
             additions = {
+                "origin": "TEXT NOT NULL DEFAULT 'SINGLE'",
+                "job_id": "TEXT NOT NULL DEFAULT ''",
                 "company_name": "TEXT NOT NULL DEFAULT ''",
                 "application_status": "TEXT NOT NULL DEFAULT ''",
                 "application_time": "TEXT",
                 "business_type": "TEXT NOT NULL DEFAULT 'NEW'",
+                "origin_sequence": "INTEGER NOT NULL DEFAULT 0",
+                "execution_status": "TEXT NOT NULL DEFAULT 'COMPLETED'",
+                "application_fingerprint": "TEXT NOT NULL DEFAULT ''",
             }
             for name, definition in additions.items():
                 if name not in columns:
@@ -84,15 +96,103 @@ class AuditStore:
                     ON audit_results(business_type, application_no, created_at DESC);
                 """
             )
+            self._migrate_history(connection)
+            connection.executescript('''
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_origin_sequence
+                    ON audit_results(business_type,application_no,origin,origin_sequence);
+                CREATE INDEX IF NOT EXISTS idx_audit_origin_application
+                    ON audit_results(origin,business_type,application_no,created_at DESC,audit_id DESC);
+                CREATE INDEX IF NOT EXISTS idx_audit_origin_time ON audit_results(origin,created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_audit_job ON audit_results(job_id,created_at DESC);
+                CREATE VIEW IF NOT EXISTS application_current_audits AS
+                    SELECT a.* FROM audit_results a WHERE a.execution_status='COMPLETED' AND NOT EXISTS (
+                        SELECT 1 FROM audit_results b WHERE b.business_type=a.business_type
+                        AND b.application_no=a.application_no AND b.execution_status='COMPLETED'
+                        AND (b.created_at>a.created_at OR (b.created_at=a.created_at AND b.audit_id>a.audit_id)));
+                CREATE VIEW IF NOT EXISTS source_current_audits AS
+                    SELECT a.* FROM audit_results a WHERE a.execution_status='COMPLETED' AND NOT EXISTS (
+                        SELECT 1 FROM audit_results b WHERE b.business_type=a.business_type
+                        AND b.application_no=a.application_no AND b.origin=a.origin AND b.execution_status='COMPLETED'
+                        AND (b.created_at>a.created_at OR (b.created_at=a.created_at AND b.audit_id>a.audit_id)));
+                CREATE TRIGGER IF NOT EXISTS audit_origin_valid BEFORE INSERT ON audit_results
+                    WHEN NEW.origin NOT IN ('SINGLE','BATCH') OR NEW.origin_sequence<1
+                    OR (NEW.origin='SINGLE' AND NEW.job_id<>'')
+                    OR (NEW.origin='BATCH' AND (NEW.job_id='' OR NOT EXISTS (
+                        SELECT 1 FROM batch_jobs WHERE job_id=NEW.job_id)))
+                    OR NEW.execution_status NOT IN ('COMPLETED','FAILED','INTERRUPTED')
+                    BEGIN SELECT RAISE(ABORT,'invalid audit origin, sequence or batch relationship'); END;
+                CREATE TRIGGER IF NOT EXISTS audit_snapshot_immutable BEFORE UPDATE ON audit_results
+                    BEGIN SELECT RAISE(ABORT,'audit records are append-only'); END;
+            ''')
+
+    @staticmethod
+    def _migrate_history(connection):
+        connection.execute('CREATE TABLE IF NOT EXISTS schema_migrations(version TEXT PRIMARY KEY,applied_at TEXT NOT NULL)')
+        if connection.execute("SELECT 1 FROM schema_migrations WHERE version='history-origin-v1'").fetchone():
+            return
+        connection.execute('BEGIN IMMEDIATE')
+        memberships={}
+        for job in connection.execute('SELECT job_id,job_json FROM batch_jobs'):
+            for audit_id in json.loads(job['job_json']).get('audit_ids',[]):
+                memberships[audit_id]=job['job_id']
+        sequences={}
+        legacy=[]
+        for row in connection.execute('SELECT * FROM audit_results').fetchall():
+            snapshot=json.loads(row['result_json'])
+            moment=datetime.fromisoformat((snapshot.get('created_at') or row['created_at']).replace('Z','+00:00'))
+            moment=moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+            legacy.append((row,snapshot,moment))
+        for row,snapshot,moment in sorted(legacy,key=lambda item:(item[2],item[0]['audit_id'])):
+            job_id=memberships.get(row['audit_id']) or snapshot.get('job_id') or row['job_id'] or ''
+            origin='BATCH' if job_id else snapshot.get('origin',row['origin'])
+            if origin not in {'SINGLE','BATCH'} or (origin=='BATCH' and not job_id):
+                raise ValueError(f"审核记录来源无法确定：{row['audit_id']}")
+            business_type=BusinessType(snapshot.get('business_type') or row['business_type']).value
+            application_no=snapshot.get('application_no') or row['application_no']
+            key=(business_type,application_no,origin)
+            sequences[key]=sequences.get(key,0)+1
+            connection.execute('''UPDATE audit_results SET business_type=?,application_no=?,company_name=?,
+                application_status=?,application_time=?,source_version=?,risk_level=?,origin=?,job_id=?,origin_sequence=?,
+                execution_status=?,application_fingerprint=?,created_at=? WHERE audit_id=?''',(
+                business_type,application_no,snapshot.get('company_name') or row['company_name'],
+                snapshot.get('application_status') or row['application_status'],snapshot.get('application_time') or row['application_time'],
+                snapshot.get('source_version') or row['source_version'],snapshot.get('risk_level') or row['risk_level'],
+                origin,job_id,sequences[key],snapshot.get('execution_status','COMPLETED'),
+                application_fingerprint(snapshot.get('application_snapshot',{})),moment.isoformat(),row['audit_id']))
+        connection.execute('INSERT INTO schema_migrations VALUES(?,?)',('history-origin-v1',datetime.now(UTC).isoformat()))
+        connection.commit()
+
+    @staticmethod
+    def _result(row):
+        snapshot=json.loads(row['result_json'])
+        for key in ('origin','job_id','origin_sequence','execution_status','application_fingerprint','created_at'):
+            snapshot[key]=row[key]
+        return AuditResult.model_validate(snapshot)
 
     def save_audit(self, result: AuditResult) -> None:
+        if result.origin not in {'SINGLE','BATCH'}:
+            raise ValueError('审核方式必须为单笔或批量')
+        if result.origin=='BATCH' and not result.job_id:
+            raise ValueError('批量审核必须关联批量任务')
+        if result.origin=='SINGLE' and result.job_id:
+            raise ValueError('单笔审核不能关联批量任务')
+        result.created_at=result.created_at.replace(tzinfo=UTC) if result.created_at.tzinfo is None else result.created_at.astimezone(UTC)
         with self._connect() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            result.audit_count = connection.execute(
+                'SELECT count(*) FROM audit_results WHERE business_type=? AND application_no=?',
+                (result.business_type.value,result.application_no)).fetchone()[0] + 1
+            result.origin_sequence=connection.execute('''SELECT COALESCE(MAX(origin_sequence),0)+1 FROM audit_results
+                WHERE business_type=? AND application_no=? AND origin=?''',
+                (result.business_type.value,result.application_no,result.origin)).fetchone()[0]
+            result.application_fingerprint=application_fingerprint(result.application_snapshot)
             connection.execute(
                 """
-                INSERT OR REPLACE INTO audit_results
+                INSERT INTO audit_results
                 (audit_id, application_no, business_type, company_name, application_status,
-                 application_time, source_version, risk_level, created_at, result_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 application_time, source_version, risk_level, created_at, result_json,
+                 origin,job_id,origin_sequence,execution_status,application_fingerprint)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     result.audit_id,
@@ -107,23 +207,29 @@ class AuditStore:
                     result.risk_level.value,
                     result.created_at.isoformat(),
                     result.model_dump_json(),
+                    result.origin,result.job_id,result.origin_sequence,result.execution_status,result.application_fingerprint,
                 ),
             )
 
     def get_audit(self, audit_id: str) -> AuditResult | None:
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT result_json FROM audit_results WHERE audit_id = ?", (audit_id,)
+                "SELECT * FROM audit_results WHERE audit_id = ?", (audit_id,)
             ).fetchone()
-        return AuditResult.model_validate_json(row["result_json"]) if row else None
+        return self._result(row) if row else None
+
+    def current_audits(self) -> list[AuditResult]:
+        with self._connect() as connection:
+            rows=connection.execute('SELECT * FROM application_current_audits').fetchall()
+        return [self._result(row) for row in rows]
 
     def recent_audits(self, limit: int = 50) -> list[AuditResult]:
         with self._connect() as connection:
             rows = connection.execute(
-                "SELECT result_json FROM audit_results ORDER BY created_at DESC LIMIT ?",
+                "SELECT * FROM audit_results WHERE execution_status='COMPLETED' ORDER BY created_at DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-        return [AuditResult.model_validate_json(row["result_json"]) for row in rows]
+        return [self._result(row) for row in rows]
 
     def search_audits(
         self,
@@ -136,15 +242,31 @@ class AuditStore:
         page_size: int = 30,
         latest_only: bool = True,
         business_type: BusinessType | None = None,
+        origin: str = "",
+        job_id: str = "",
+        risk_only: bool = False,
+        application_dates: bool = False,
+        reviewed_from: str = '',
+        reviewed_to: str = '',
     ) -> tuple[list[dict], int]:
-        where: list[str] = []
+        where: list[str] = ["a.execution_status='COMPLETED'"]
         parameters: list[object] = []
         if latest_only:
-            where.append(
+            if not job_id:
+                view='source_current_audits' if origin else 'application_current_audits'
+                where.append(f'a.audit_id IN (SELECT audit_id FROM {view})')
+            else:
+                where.append(
                 "a.audit_id = (SELECT b.audit_id FROM audit_results b "
                 "WHERE b.application_no = a.application_no AND b.business_type = a.business_type "
-                "ORDER BY b.created_at DESC, b.audit_id DESC LIMIT 1)"
-            )
+                "AND b.job_id=a.job_id AND b.origin=a.origin AND b.execution_status='COMPLETED' "
+                "ORDER BY b.created_at DESC, b.audit_id DESC LIMIT 1)")
+        if origin:
+            where.append('a.origin=?'); parameters.append(origin)
+        if job_id:
+            where.append('a.job_id=?'); parameters.append(job_id)
+        if risk_only:
+            where.append("a.risk_level IN ('HIGH','MEDIUM_HIGH','LOW')")
         query = query.strip()
         if query:
             where.append("(a.application_no LIKE ? OR a.company_name LIKE ?)")
@@ -160,11 +282,15 @@ class AuditStore:
             where.append("a.business_type = ?")
             parameters.append(business_type.value)
         if date_from:
-            where.append("a.created_at >= ?")
-            parameters.append(f"{date_from}T00:00:00")
+            where.append(f"a.{'application_time' if application_dates else 'created_at'} >= ?")
+            parameters.append(f"{date_from}T00:00:00" if application_dates else self._review_date(date_from))
         if date_to:
-            where.append("a.created_at <= ?")
-            parameters.append(f"{date_to}T23:59:59.999999")
+            where.append(f"a.{'application_time' if application_dates else 'created_at'} <= ?")
+            parameters.append(f"{date_to}T23:59:59.999999" if application_dates else self._review_date(date_to,True))
+        if reviewed_from:
+            where.append('a.created_at >= ?');parameters.append(self._review_date(reviewed_from))
+        if reviewed_to:
+            where.append('a.created_at <= ?');parameters.append(self._review_date(reviewed_to,True))
         clause = f"WHERE {' AND '.join(where)}" if where else ""
         offset = max(page - 1, 0) * page_size
         with self._connect() as connection:
@@ -176,7 +302,11 @@ class AuditStore:
                 f"""
                 SELECT a.audit_id, a.application_no, a.business_type, a.company_name,
                        a.application_status, a.application_time, a.risk_level,
-                       a.created_at, a.result_json
+                       a.created_at, a.result_json, a.origin, a.job_id,a.origin_sequence,
+                       a.execution_status,a.application_fingerprint,
+                       (SELECT count(*) FROM audit_results c WHERE c.application_no=a.application_no
+                        AND c.business_type=a.business_type {'AND c.origin=a.origin' if origin else ''}
+                        AND c.execution_status='COMPLETED') AS audit_count
                 FROM audit_results a {clause}
                 ORDER BY a.created_at DESC, a.audit_id DESC
                 LIMIT ? OFFSET ?
@@ -185,7 +315,7 @@ class AuditStore:
             ).fetchall()
         items: list[dict] = []
         for row in rows:
-            result = AuditResult.model_validate_json(row["result_json"])
+            result = self._result(row)
             items.append(
                 {
                     "audit_id": row["audit_id"],
@@ -202,6 +332,13 @@ class AuditStore:
                     ),
                     "risk_level": row["risk_level"],
                     "created_at": row["created_at"],
+                    "origin": row['origin'],
+                    "job_id": row['job_id'],
+                    "audit_count": row['audit_count'],
+                    "audit_number": result.origin_sequence,
+                    "origin_sequence": result.origin_sequence,
+                    "execution_status": result.execution_status,
+                    "opinion": result.summary.risk_summary,
                     "stage_results": [
                         stage.model_dump(mode="json") for stage in result.stage_results
                     ],
@@ -209,19 +346,26 @@ class AuditStore:
             )
         return items, total
 
+    @staticmethod
+    def _review_date(value: str, end: bool=False) -> str:
+        from zoneinfo import ZoneInfo
+        moment=datetime.combine(date.fromisoformat(value),time.max if end else time.min,ZoneInfo('Asia/Shanghai'))
+        return moment.astimezone(UTC).isoformat()
+
     def list_audit_versions(
-        self, application_no: str, business_type: BusinessType = BusinessType.NEW
+        self, application_no: str, business_type: BusinessType = BusinessType.NEW, origin: str = ''
     ) -> list[AuditResult]:
         with self._connect() as connection:
             rows = connection.execute(
-                """
-                SELECT result_json FROM audit_results
-                WHERE application_no = ? AND business_type = ?
+                f"""
+                SELECT * FROM audit_results
+                WHERE application_no = ? AND business_type = ? AND execution_status='COMPLETED'
+                {'AND origin=?' if origin else ''}
                 ORDER BY created_at DESC, audit_id DESC
                 """,
-                (application_no, business_type.value),
+                (application_no, business_type.value,origin) if origin else (application_no,business_type.value),
             ).fetchall()
-        return [AuditResult.model_validate_json(row["result_json"]) for row in rows]
+        return [self._result(row) for row in rows]
 
     def save_batch(self, job: BatchJob) -> None:
         with self._connect() as connection:

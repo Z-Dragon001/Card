@@ -1,22 +1,368 @@
 {
-  "version": "3.0.0",
+  "version": "4.0.0",
   "rules": [
-    {"id":"R001","name":"同一法人项下关联多家企业","priority":"HIGH","executor":"same_legal_person_multiple_companies","description":"近一个月内同一法人关联多家企业","business_types":["NEW"],"threshold":{"company_count":2,"window_days":30}},
-    {"id":"R002","name":"同一操作员担任多家企业操作员","priority":"HIGH","executor":"same_operator_multiple_companies","description":"近两个月内存在代办、批量操作风险","business_types":["NEW"],"threshold":{"company_count":2,"window_days":60}},
-    {"id":"R003","name":"法人、操作员信息交叉办理多家企业","priority":"HIGH","executor":"legal_operator_cross_roles","description":"近一个月内人员跨企业交叉担任法人和操作员","business_types":["NEW"],"threshold":{"window_days":30}},
-    {"id":"R004","name":"法人代表不同，操作员相同","priority":"HIGH","executor":"same_operator_different_legal_people","description":"近一个月内存在代办挂靠风险","business_types":["NEW"],"threshold":{"legal_person_count":2,"window_days":30}},
-    {"id":"R005","name":"多家公司对应同一邮寄地址","priority":"HIGH","executor":"same_mailing_address","description":"邮寄地址非空时检查近一个月共用情况；空值不视为风险","business_types":["NEW"],"threshold":{"company_count":2,"window_days":30}},
-    {"id":"R006","name":"同一时段同一区域多家企业办理","priority":"HIGH","executor":"same_period_same_region","description":"先限定近一周历史，再检查同区域60分钟集中办理","business_types":["NEW"],"threshold":{"company_count":2,"window_days":7,"window_minutes":60}},
-    {"id":"R007","name":"同一人员对应多个电话号码","priority":"HIGH","executor":"same_person_multiple_phones","description":"分别审核经办人、法人和操作员近一个月号码关系","business_types":["NEW"],"threshold":{"phone_count":2,"window_days":30}},
-    {"id":"R008","name":"同一号码对应多个人员","priority":"HIGH","executor":"same_phone_multiple_people","description":"分别审核当前经办人和操作员号码，匹配历史全部人员角色","business_types":["NEW"],"threshold":{"person_count":2,"window_days":30}},
-    {"id":"R009","name":"制卡后短期内申请注销","priority":"HIGH","executor":"quick_registration_and_cancellation","description":"按统一社会信用代码关联表A最近一次申请制卡时间，与表D注销卡时间比较","business_types":["CANCEL"],"threshold":{"cancellation_days":180}},
-    {"id":"R010","name":"企业工商注销状态核验","priority":"HIGH","executor":"company_cancellation_status","description":"通过企查查或内部企业信息代理核验企业是否已注销","business_types":["CANCEL"]},
-    {"id":"R011","name":"不同企业对应同一个经营地址","priority":"HIGH","executor":"same_business_address","description":"近一个月内经营地址复用","business_types":["NEW"],"threshold":{"company_count":2,"window_days":30}},
-    {"id":"R012","name":"政务平台自主核验匹配不通过","priority":"MEDIUM_HIGH","executor":"government_check_failed","description":"新办业务后续阶段启用","enabled":false,"business_types":["NEW"]},
-    {"id":"R013","name":"人脸识别系统核验未通过","priority":"MEDIUM_HIGH","executor":"face_check_failed","description":"新办业务后续阶段启用","enabled":false,"business_types":["NEW"]},
-    {"id":"R014","name":"企业公章核验未通过","priority":"HIGH","executor":"seal_check_failed","description":"新办业务后续阶段启用","enabled":false,"business_types":["NEW"]},
-    {"id":"R015","name":"多个证件存在同一字迹签名","priority":"LOW","executor":"signature_check_failed","description":"新办业务后续阶段启用","enabled":false,"business_types":["NEW"]},
-    {"id":"R016","name":"新设企业短期内申请制卡","priority":"HIGH","executor":"new_company_short_term_application","description":"企业成立后10天内申请制卡","business_types":["NEW"],"threshold":{"establishment_days":10}},
-    {"id":"R017","name":"经营地址与邮寄地址不一致","priority":"MEDIUM_HIGH","executor":"business_mailing_address_mismatch","description":"邮寄地址为空不触发；同区域不一致为低风险，跨区域不一致为较高风险","business_types":["NEW"]}
+    {
+      "id": "B-A01",
+      "name": "经办人命中用户黑名单",
+      "stage": "AGENT",
+      "executor": "blacklist_agent",
+      "threshold": {},
+      "order": -10,
+      "priority": "HIGH",
+      "fixed_risk": true,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "经办人命中用户黑名单"
+    },
+    {
+      "id": "B-C01",
+      "name": "法人命中用户黑名单",
+      "stage": "COMPANY",
+      "executor": "blacklist_legal",
+      "threshold": {},
+      "order": -10,
+      "priority": "HIGH",
+      "fixed_risk": true,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "法人命中用户黑名单"
+    },
+    {
+      "id": "B-C02",
+      "name": "企业命中公司黑名单",
+      "stage": "COMPANY",
+      "executor": "blacklist_company",
+      "threshold": {},
+      "order": -9,
+      "priority": "HIGH",
+      "fixed_risk": true,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "企业命中公司黑名单"
+    },
+    {
+      "id": "B-C03",
+      "name": "企业地址命中地区黑名单",
+      "stage": "COMPANY",
+      "executor": "blacklist_region",
+      "threshold": {},
+      "order": -8,
+      "priority": "HIGH",
+      "fixed_risk": true,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "企业地址命中地区黑名单"
+    },
+    {
+      "id": "B-O01",
+      "name": "操作员命中用户黑名单",
+      "stage": "OPERATOR",
+      "executor": "blacklist_operator",
+      "threshold": {},
+      "order": -10,
+      "priority": "HIGH",
+      "fixed_risk": true,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "操作员命中用户黑名单"
+    },
+    {
+      "id": "N-A01",
+      "name": "经办人对应多个电话号码",
+      "stage": "AGENT",
+      "executor": "agent_phones",
+      "threshold": {
+        "count": 3
+      },
+      "order": 1,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "经办人对应多个电话号码"
+    },
+    {
+      "id": "N-A02",
+      "name": "经办人同一号码对应多个角色人员",
+      "stage": "AGENT",
+      "executor": "agent_phone_people",
+      "threshold": {
+        "count": 2
+      },
+      "order": 2,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "经办人同一号码对应多个角色人员"
+    },
+    {
+      "id": "N-A03",
+      "name": "经办人关联多家企业",
+      "stage": "AGENT",
+      "executor": "agent_companies",
+      "threshold": {
+        "count": 3
+      },
+      "order": 3,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "经办人关联多家企业"
+    },
+    {
+      "id": "N-C01",
+      "name": "同一法人项下关联多家企业",
+      "stage": "COMPANY",
+      "executor": "legal_companies",
+      "threshold": {
+        "count": 2
+      },
+      "order": 1,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "同一法人项下关联多家企业"
+    },
+    {
+      "id": "N-C02",
+      "name": "多家公司对应同一邮寄地址",
+      "stage": "COMPANY",
+      "executor": "shared_address",
+      "threshold": {
+        "count": 2
+      },
+      "order": 2,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "多家公司对应同一邮寄地址"
+    },
+    {
+      "id": "N-C03",
+      "name": "同一时段同一区域多家企业办理",
+      "stage": "COMPANY",
+      "executor": "region_week",
+      "threshold": {
+        "count": 11,
+        "days": 7
+      },
+      "order": 3,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "同一时段同一区域多家企业办理"
+    },
+    {
+      "id": "N-C04",
+      "name": "不同企业对应同一个经营地址",
+      "stage": "COMPANY",
+      "executor": "exact_address",
+      "threshold": {
+        "count": 2
+      },
+      "order": 4,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "不同企业对应同一个经营地址"
+    },
+    {
+      "id": "N-C05",
+      "name": "法人对应多个电话号码",
+      "stage": "COMPANY",
+      "executor": "legal_phones",
+      "threshold": {
+        "count": 3
+      },
+      "order": 5,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "法人对应多个电话号码"
+    },
+    {
+      "id": "N-C06",
+      "name": "法人同一号码对应多个角色人员",
+      "stage": "COMPANY",
+      "executor": "legal_phone_people",
+      "threshold": {
+        "count": 2
+      },
+      "order": 6,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "法人同一号码对应多个角色人员"
+    },
+    {
+      "id": "N-O01",
+      "name": "同一操作员担任多家企业操作员",
+      "stage": "OPERATOR",
+      "executor": "operator_companies",
+      "threshold": {
+        "count": 2
+      },
+      "order": 1,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "同一操作员担任多家企业操作员"
+    },
+    {
+      "id": "N-O02",
+      "name": "法人代表不同，操作员相同",
+      "stage": "OPERATOR",
+      "executor": "operator_legals",
+      "threshold": {
+        "count": 2
+      },
+      "order": 2,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "法人代表不同，操作员相同"
+    },
+    {
+      "id": "N-O03",
+      "name": "法人、操作员信息交叉办理多家企业",
+      "stage": "OPERATOR",
+      "executor": "cross_roles",
+      "threshold": {},
+      "order": 3,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "法人、操作员信息交叉办理多家企业"
+    },
+    {
+      "id": "N-O04",
+      "name": "操作员对应多个电话号码",
+      "stage": "OPERATOR",
+      "executor": "operator_phones",
+      "threshold": {
+        "count": 3
+      },
+      "order": 4,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "操作员对应多个电话号码"
+    },
+    {
+      "id": "N-O05",
+      "name": "操作员同一号码对应多个角色人员",
+      "stage": "OPERATOR",
+      "executor": "operator_phone_people",
+      "threshold": {
+        "count": 2
+      },
+      "order": 5,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": true,
+      "implemented": true,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "操作员同一号码对应多个角色人员"
+    },
+    {
+      "id": "C-01",
+      "name": "制卡后短期内申请注销",
+      "stage": "COMPANY",
+      "executor": "pending",
+      "threshold": {},
+      "order": 1,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": false,
+      "implemented": false,
+      "business_types": [
+        "CANCEL"
+      ],
+      "description": "规则占位，审核功能待完善"
+    },
+    {
+      "id": "C-02",
+      "name": "企业工商注销状态核验",
+      "stage": "COMPANY",
+      "executor": "pending",
+      "threshold": {},
+      "order": 2,
+      "priority": "HIGH",
+      "fixed_risk": false,
+      "enabled": false,
+      "implemented": false,
+      "business_types": [
+        "CANCEL"
+      ],
+      "description": "规则占位，审核功能待完善"
+    }
   ]
 }

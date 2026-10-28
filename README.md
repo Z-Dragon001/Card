@@ -1,270 +1,143 @@
-# 海关制卡智能辅助审核系统
+# 海关制卡智能辅助审核系统 A
 
-当前版本将四类只读 Excel 导入本地业务数据库：表A为已审核新办历史，表B为待审核新办申请，表C为已审核注销历史，表D为待审核注销申请。新办与注销使用独立规则集，支持单笔/批量审核、历史查询、企业信息缓存以及可替换的大模型分析。
+系统 A 从 `spider_data` 导入海关制卡系统 B 的爬虫数据，提供新办业务三阶段辅助审核、批量审核、风险名单、业务统计及 Excel/PDF 导出。源 Excel 只读，系统 A 不回写系统 B。
 
-系统不会修改原始 Excel，也不会自动操作中国电子口岸。最终审核结论由海关人员作出。
+## 启动
 
-## 1. 环境要求
-
-- Windows 或 Linux
-- Python 3.12
-- [uv](https://docs.astral.sh/uv/)
-
-项目通过 `.python-version` 和 `pyproject.toml` 将 Python 限定为 3.12。
-
-## 2. 首次启动
-
-在项目根目录执行：
+Python 3.12，在项目根目录执行：
 
 ```powershell
-uv sync --python 3.12 --extra dev
+uv sync --extra dev
+# 已有 .env 时不要覆盖；新安装才执行下一行。
 Copy-Item .env.example .env
-```
-
-打开 `.env`，至少修改四类业务表路径：
-
-```dotenv
-CARD_AUDIT_DATA_SOURCE_TYPE=database
-CARD_AUDIT_NEW_HISTORY_EXCEL_PATH=W:/海关项目/业务表A.xlsx
-CARD_AUDIT_NEW_PENDING_EXCEL_PATH=W:/海关项目/业务表B.xlsx
-CARD_AUDIT_CANCEL_HISTORY_EXCEL_PATH=W:/海关项目/业务表C.xlsx
-CARD_AUDIT_CANCEL_PENDING_EXCEL_PATH=W:/海关项目/业务表D.xlsx
-```
-
-启动系统：
-
-```powershell
 uv run card-audit
 ```
 
-浏览器打开：
+打开 [审核工作台](http://127.0.0.1:8010/)；[接口文档](http://127.0.0.1:8010/docs)。启动时扫描爬虫目录；新增或更新工作簿后，点击“重新导入业务表”。缺少某类业务数据时显示真实零值。
 
-```text
-http://127.0.0.1:8010
-```
-
-接口文档：
-
-```text
-http://127.0.0.1:8010/docs
-```
-
-如果暂时没有业务 Excel，可以生成一份只包含脱敏演示数据的文件：
-
-```powershell
-uv run python scripts/create_demo_excel.py
-```
-
-然后在 `.env` 中设置：
+默认配置：
 
 ```dotenv
-CARD_AUDIT_DATA_SOURCE_TYPE=database
-CARD_AUDIT_NEW_HISTORY_EXCEL_PATH=data/demo_applications.xlsx
-CARD_AUDIT_NEW_PENDING_EXCEL_PATH=data/demo_applications.xlsx
+CARD_AUDIT_DATA_SOURCE_TYPE=spider
+CARD_AUDIT_SPIDER_DATA_DIR=spider_data
+CARD_AUDIT_SPIDER_DB_PATH=data/spider_business.db
+CARD_AUDIT_SYSTEM_DB_PATH=data/audit_v2.db
 ```
 
-## 3. A/B/C/D业务数据与数据库
+旧 `business.db`、`system.db` 和旧 A/B/C/D 表不参与默认业务数据和审核历史。原文件保留，不自动删除或迁移旧风险结论。`spider_data`、`data`、`.env` 已忽略，不会随源码提交。
 
-系统不上传、不回写业务 Excel。Excel作为导入源，规范化记录存入 `data/business.db`：
+## 数据与数据库
 
-```dotenv
-CARD_AUDIT_BUSINESS_DB_PATH=data/business.db
-CARD_AUDIT_NEW_HISTORY_EXCEL_PATH=W:/海关项目/业务表A.xlsx
-CARD_AUDIT_NEW_PENDING_EXCEL_PATH=W:/海关项目/业务表B.xlsx
-CARD_AUDIT_CANCEL_HISTORY_EXCEL_PATH=W:/海关项目/业务表C.xlsx
-CARD_AUDIT_CANCEL_PENDING_EXCEL_PATH=W:/海关项目/业务表D.xlsx
-```
+工作簿名格式 `业务_状态_日期或区间.xlsx`，如 `新办_已处理_20260401-20260430.xlsx`。支持4类业务：新办、补办、注销、变更；9种状态：已处理、受理中、已提交、制卡中、需提供介质、暂存、导入中、退单、强制办结。
 
-Windows 路径建议使用 `/`，也可以使用转义后的反斜杠。运行系统的 Windows 账号必须对该文件拥有读取权限。
+- 表头在第一行，读取所有有效工作表。最低列为申请单编号、统一社会信用代码、单位名称（或企业名称）。文件名补齐缺失业务/状态，列值与文件名冲突时整个导入失败，保留最后成功数据。
+- 保留所有原始列和JSON。优先解析 `操作员_JSON`，保存每个人的姓名、证件类型/号、电话、卡号、原始字段与来源行；操作员数量不符或申请卡类型表明有操作员但未取到明细时，显示“未核验”。纯法人卡跳过操作员审核。
+- `企业地址` 用于邮寄/经营地址关联；`企业地址（含省市区）` 优先用于区域统计和近一周地区规则。地区字段重复城市、沙市区、省辖市标签会归一；无法定位区县的地址单列待识别。
+- 同一业务+申请单号只有一个当前快照。多文件中的同单按文件修改时间排序，相同时间按文件名、工作表、行号稳定排序；文件名日期属于申请范围，不作为采集时间。后续爬虫应提供明确采集时间，以便替换文件修改时间。重导入幂等，历史来源版本保留在快照表。
 
-系统读取工作簿中的所有有效工作表，并把每张表第一行识别为表头。最低必要字段：
+业务库表：`import_files`、`application_snapshots`、`applications`、`application_people`。结构化申请单/人员列有检索索引，原始数据与完整明细仍保留。
 
-- 申请单编号
-- 统一社会信用代码
-- 单位名称
+审核库表：`audit_results`（每次单笔或批量审核追加一条，使用 origin/job_id 区分）、`batch_jobs`、`human_decisions`、`rule_overrides`、`risk_entries`、`risk_list_settings`、`risk_imports`、`analytics_reports`。`origin_sequence` 记录同一业务申请在当前审核方式下的序号；审核快照不可覆盖。`schema_migrations` 管理增量迁移，旧记录的来源及查询列从原 JSON 和批次成员中补齐，原结果 JSON 保留。
 
-新办业务完整推荐字段（`企业成立日期`用于 R016；没有该列时该规则显示“未核验”）：
+`source_current_audits` 视图分别提供各审核方式每单最新完成结果；`application_current_audits` 提供跨方式每单最新完成结果。执行失败不会清空已有完成结果。两个库不得使用同一路径。服务重启时未完成批任务标为中断，不伪装成完成。
 
-```text
-申请单编号、统一社会信用代码、单位名称、企业成立日期、申请单类型、申请卡类型、
-数据来源、申请单状态、申请时间、制卡机构、法人卡号、操作员卡号、
-经办人、经办人身份证、经办人电话、企业地址、法定代表人姓名、
-法人身份证号码、法人电话、操作员姓名、操作员证件号码、操作员电话、
-邮寄信息、政务平台核验结果、人脸识别核验结果、公章核验结果、字迹核验结果
-```
+当前7份工作簿：3,294张申请、2,430名操作员明细；其中47张申请了操作员卡但爬虫未取到明细，仍需补采。这些数字是本次数据核对结果，后续导入会变化。
 
-后四个核验结果字段允许不存在。不存在时，对应规则显示“未核验”，不会被误判为通过。
+## 审核口径
 
-注销表D至少需要：
+旧 R001–R017 规则已退出。当前新办14条历史规则，加5条名单规则，按经办人→公司→每名操作员执行。规则清单可以调整高/中/低风险和启停，设置写入审核库并即时生效。
 
-```text
-申请单编号、统一社会信用代码、单位名称、申请时间或注销卡时间
-```
+历史范围仅“新办＋制卡中/已处理”。除同区域规则近7天外，使用全部系统历史，不沿用旧近一个月/两个月/60分钟窗口。计数包含本申请，关联明细排除本申请；按信用代码区分企业，按证件号区分人，兼容护照，不使用同名替代证件。
 
-注销规则包括：
+| 阶段 | 规则 | 阈值 |
+| --- | --- | --- |
+| 经办人 | N-A01 同一经办人多个号码 | 3个号码 |
+| 经办人 | N-A02 同一号码多个角色人员 | 2个不同证件的人 |
+| 经办人 | N-A03 关联多家企业 | 3家 |
+| 公司 | N-C01 法人关联企业 | 2家 |
+| 公司 | N-C02 企业地址按园区/楼栋归并 | 2家 |
+| 公司 | N-C03 近7天同省市区企业办理 | 超过10家，即11家 |
+| 公司 | N-C04 完整经营地址相同 | 2家 |
+| 公司 | N-C05 法人多个号码 | 3个号码 |
+| 公司 | N-C06 法人号码对应多个角色人员 | 2个不同证件的人 |
+| 操作员 | N-O01 同操作员多家企业 | 2家 |
+| 操作员 | N-O02 同操作员不同法人 | 2名法人 |
+| 操作员 | N-O03 法人与操作员跨企业互换 | 双向对应命中 |
+| 操作员 | N-O04 同操作员多个号码 | 3个号码 |
+| 操作员 | N-O05 操作员号码多个角色人员 | 2个不同证件的人 |
 
-- R009：使用统一社会信用代码从表A查询最近一次申请制卡时间，与表D注销卡时间比较；
-- R010：通过企查查或内部企业信息代理核验企业工商注销状态。
+同一人跨角色只计一次。每名操作员都有独立风险、意见和关联明细。证据统一为申请单、公司及信用代码、时间/状态、地址、经办人、法人和全部操作员，较长列表逐页展开，不影响完整计数。
 
-读取过程：
+补办、注销、变更已支持数据查询、筛选及统计；审核结果明确显示规则待完善。注销保留两条规则占位，后端不继续执行旧注销规则。
 
-1. 读取A/B/C/D中所有有效工作表；
-2. 计算每个文件的 SHA-256 数据版本；
-3. 按业务类型和数据角色导入 `data/business.db`；
-4. 表B、表D只作为当前待审核申请，表A、表C作为历史依据；
-5. 在内存中建立法人、操作员、经办人、电话、地址和时间关联索引；
-6. 原始 Excel 保持不变，重复导入相同版本不会产生重复记录。
+## 名单、历史与批量
 
-Excel 更新后，可在页面左侧点击“重新导入业务表”，或调用：
+用户名单按证件号；公司名单按18位统一社会信用代码；地区名单按“地区主体”规范化后匹配企业地址。整体开关、单条开关、规则开关同时开启才生效。名单检查只用于新办，在所属阶段常规规则前执行，命中固定高风险，不能通过下调风险级别降级。
 
-```powershell
-Invoke-RestMethod -Method Post http://127.0.0.1:8010/api/data-source/refresh
-```
+支持单条添加/编辑/启停/删除，以及 XLSX/CSV 模板上传。重复主体合并，整份文件校验通过后事务写入；不接受旧 `.xls`。单次上传最大10MB、50,000条。
 
-业务原始记录保存在 `data/business.db`；审核结果、批量任务和人工结论保存在 `data/system.db`。两类数据库职责分离。
+单笔历史仅查询 SINGLE，批量历史仅查询 BATCH；两页都按业务+申请单展示各来源的最新记录和次数，详情版本也限定当前来源。同一申请既单笔审核又批量审核后，会分别出现在两个页面。人工结论绑定具体 audit_id 独立保存，系统不代替人工审批。
 
-## 4. 开发阶段模型 API 配置
+批量按4业务、9状态、申请日期、关键词查询，确认后服务器保存本次申请单集合与筛选条件。任务进度放在独立折叠区，显示进度、高风险数、失败原因；左侧按申请单展示批量历史，右侧常驻历史查询与导出模块，支持关键词、业务、风险、状态、申请日期、审核日期和可选批次筛选。待审核申请、左侧历史搜索、右侧结果查询分别独立。点击历史或“查看详情”在弹窗中查看当次结果、来源内历史版本及人工处理，关闭后保留筛选条件。Excel 导出覆盖右侧当前全部筛选结果，包含审核方式、来源内序号、批次编号及各阶段意见；审核日期和导出审核时间使用中国时区。
 
-系统默认关闭模型，仅用规则生成确定性摘要：
+历史详情保留当次输入、规则与证据快照；当前业务数据变化时标记待复核。比较规范化业务字段，不因文件位置、导入行号或全局导入版本变化误报。
 
-```dotenv
-CARD_AUDIT_LLM_PROVIDER=disabled
-```
+## 模型与报告
 
-使用开发阶段外部模型 API 时，在 `.env` 配置 OpenAI 兼容接口：
+采用“数据库检索/规则计数→逐条解释证据→汇总意见”。模型不能改变命中状态或风险级别。操作员分开解释，避免混用人员证据。规则保留完整证据，模型只使用最多25条关联样本和实际总数，减少重复上下文。未配置/超时/格式错误时使用规则摘要，标明来源。
 
 ```dotenv
 CARD_AUDIT_LLM_PROVIDER=openai_compatible
-CARD_AUDIT_LLM_BASE_URL=https://your-model-service.example/v1
-CARD_AUDIT_LLM_API_KEY=your-api-key
+CARD_AUDIT_LLM_BASE_URL=http://your-model-service/v1
+CARD_AUDIT_LLM_API_KEY=
 CARD_AUDIT_LLM_MODEL=deepseek-chat
 CARD_AUDIT_LLM_ALLOW_RAW_PII=false
-CARD_AUDIT_LLM_TIMEOUT_SECONDS=60
 ```
 
-`CARD_AUDIT_LLM_BASE_URL` 填到 `/v1` 层级。系统会请求：
+外部模型默认对证件/电话脱敏，不发送原始操作员JSON。当前新办规则无需企业信息接口；现有企业信息适配配置保留供后续业务使用。
 
-```text
-POST {CARD_AUDIT_LLM_BASE_URL}/chat/completions
-```
+业务分析全量概览分别展示4业务申请量、已处理申请占比、最新完成审核高风险数、日均申请。申请量只计6状态（已处理/受理中/已提交/制卡中/退单/强制办结），已处理占比=已处理/申请量；日均分母为该业务实际首日至末日，含零申请日。高风险在相同申请集合内关联跨 SINGLE/BATCH 最新完成审核，每单只计一次；已移出该集合的历史结果不进入概览。先取最新结果再筛风险，复核为无明显风险后不回捞旧高风险结果。
 
-开发阶段必须保持 `CARD_AUDIT_LLM_ALLOW_RAW_PII=false`，系统会对证件号和电话号码脱敏后再发送。系统按规则逐条调用模型生成解释和建议，再生成最终汇总；确定性规则负责匹配、计数和阈值判断，模型不能改变规则状态或降低系统计算的风险等级。
+审核覆盖条分别展示已审核、未审核、有未核验项、数据待复核数量。高风险与有未核验项可以同时成立；未审核不视为无明显风险。申请数据变化时保留上次高风险提醒，并提示待复核。
 
-## 5. 海关本地 DeepSeek 配置
+趋势独立筛选业务和日期，默认全部业务、近一年，显示月度申请量/成功量，成功量=已处理+制卡中。湖北地图到区县，同时提供地区表、其他省份和待识别数量。103个县级边界来自[阿里云DataV行政区划](https://geo.datav.aliyun.com/areas_v3/bound/420000_full.json)，简化后随项目离线打包。地图展示不依赖联网。
 
-本地 DeepSeek 服务只要提供 OpenAI 兼容的 `/v1/chat/completions` 接口，无需修改业务代码：
+智能报告使用实际聚合统计，模型不可用时输出统计报告；生成后保存本次数据和筛选条件，可下载中文PDF。
 
-```dotenv
-CARD_AUDIT_LLM_PROVIDER=openai_compatible
-CARD_AUDIT_LLM_BASE_URL=http://deepseek-internal:8000/v1
-CARD_AUDIT_LLM_API_KEY=local
-CARD_AUDIT_LLM_MODEL=deepseek
-CARD_AUDIT_LLM_ALLOW_RAW_PII=true
-```
+## 主要接口
 
-如果内网安全要求即使本地模型也不接收原始证件信息，继续保持 `false`。
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/health` | 数据源状态、各业务数量 |
+| POST | `/api/data-source/refresh` | 重新导入爬虫目录 |
+| GET | `/api/applications` | 业务、状态、日期筛选 |
+| POST | `/api/audits/single` | 单笔审核 |
+| GET | `/api/audits/history/search` | 按申请单折叠历史；origin 默认 SINGLE；来源内次数 |
+| GET | `/api/audits/by-application/{no}` | 当前来源的审核版本；origin 默认 SINGLE |
+| POST | `/api/audits/batch` | 明确单号集合或按筛选创建任务 |
+| GET | `/api/audit-jobs` | 批量执行任务与进度 |
+| GET | `/api/batch-history` | BATCH 每单最新结果；可选风险、申请日期、审核日期、批次筛选 |
+| GET | `/api/batch-history/export` | 导出同一筛选范围的审核快照 |
+| GET | `/api/audit-jobs/{id}` | 进度、结果、错误；`include_audits=false`仅取进度 |
+| GET | `/api/batch-risks` | 筛选风险申请单 |
+| GET | `/api/batch-risks/export` | 同口径Excel导出 |
+| PATCH | `/api/rules/{id}` | 修改启停与风险级别 |
+| GET/POST | `/api/risk-lists/{kind}` | USER/REGION/COMPANY名单 |
+| PATCH | `/api/risk-lists/{kind}/settings` | 名单整体开关 |
+| PATCH/DELETE | `/api/risk-lists/{kind}/entries/{id}` | 单条维护 |
+| GET | `/api/risk-lists/{kind}/template` | XLSX模板 |
+| POST | `/api/risk-lists/{kind}/import` | 上传名单文件 |
+| GET | `/api/analytics` | 真实统计 |
+| POST | `/api/analytics/report` | 生成并保存报告 |
+| GET | `/api/analytics/report/{id}.pdf` | 下载PDF |
 
-模型接口不可用、超时或返回格式错误时，系统自动回退到规则摘要，审核任务不会因此中断。审核结果中的 `generated_by` 可用于区分模型摘要和回退摘要。
-
-## 6. 企业信息 API 配置
-
-默认不调用企业信息接口：
-
-```dotenv
-CARD_AUDIT_ENTERPRISE_PROVIDER=disabled
-```
-
-开发阶段如果使用企查查，应在系统外建立一个“企查查代理/适配服务”，再配置：
-
-```dotenv
-CARD_AUDIT_ENTERPRISE_PROVIDER=http
-CARD_AUDIT_ENTERPRISE_BASE_URL=http://enterprise-proxy.internal
-CARD_AUDIT_ENTERPRISE_API_KEY=your-token
-CARD_AUDIT_ENTERPRISE_TIMEOUT_SECONDS=20
-CARD_AUDIT_ENTERPRISE_CACHE_DB_PATH=data/enterprise_cache.db
-CARD_AUDIT_ENTERPRISE_CACHE_TTL_DAYS=30
-CARD_AUDIT_ENTERPRISE_API_CODE=410
-```
-
-系统请求约定：
-
-```http
-GET /company-check?credit_code=统一社会信用代码&legal_person_name=法人姓名
-Authorization: Bearer your-token
-```
-
-返回示例：
-
-```json
-{
-  "available": true,
-  "provider": "qichacha-proxy",
-  "company_status": "注销",
-  "established_at": "2026-01-01T00:00:00",
-  "cancelled_at": "2026-03-15T00:00:00",
-  "legal_person_company_count": 4,
-  "repeated_registration_count": 3,
-  "message": "核验完成"
-}
-```
-
-企业数据按“统一社会信用代码 + ApiCode”唯一缓存到 `data/enterprise_cache.db`，默认有效期30天；过期后才重新请求，并保留历史快照与调用日志。正式内网无法访问互联网时，可让海关内部企业信息服务实现相同协议，系统配置保持不变。
-
-## 7. 单笔与批量审核
-
-- 单笔审核：先选择新办/注销，再输入表B或表D申请单号。新办生成经办人、公司、操作员三个环节；注销生成公司注销审核意见。页面只展示命中、未核验或执行异常规则，已通过规则不显示。
-- 悬浮审核助手：点击页面右下角“审核助手”，选择新办/注销并发送申请单编号；聊天框按经办人、公司、操作员阶段分别展示风险等级、审核意见及对应需关注规则，并可跳转到完整审核记录。
-- 真实管理页面助手：`browser_extension` 提供 Edge/Chrome 扩展，可在 `https://i.chinaport.gov.cn/*` 注入同样的悬浮助手并调用本机 8010 服务；安装说明见 [browser_extension/README.md](browser_extension/README.md)。
-- 历史审核：左侧保留每个申请单的最新审核记录，可按申请单号或公司名称检索；重新审核会生成新版本，不覆盖旧记录。
-- 批量审核：勾选申请单并创建任务。每一条记录调用与单笔审核相同的审核服务，不存在两套规则。
-- 批量筛选：支持按业务类型、申请日期、申请单状态和关键词筛选，并以表格展示三个审核环节的风险级别及意见。
-- 风险展示：颜色图标与风险文字同时显示，绿色为无明显风险、蓝色为低风险提醒、橙色为较高风险、红色为高风险、灰色为未核验或信息不足。
-- 结果展示：单笔和批量页面初次打开时仅显示审核操作界面；提交正常审核或打开历史审核记录后才展示对应结果。
-- 高风险、未核验和执行异常分别展示。
-- 人工结论只允许“无异常”“进一步核查”“退回补充材料”，并独立留痕。
-
-## 8. 主要 API
-
-| 方法 | 路径 | 作用 |
-|---|---|---|
-| GET | `/api/health` | 服务、数据库与业务表导入状态 |
-| POST | `/api/data-source/refresh` | 重新导入 A/B/C/D 业务表 |
-| GET | `/api/applications` | 查询申请单 |
-| GET | `/api/applications/{申请单编号}` | 单笔申请详情 |
-| POST | `/api/audits/single` | 执行单笔审核 |
-| POST | `/api/audits/batch` | 创建批量审核任务 |
-| GET | `/api/audit-jobs/{任务ID}` | 查询批量进度和结果 |
-| GET | `/api/audits/{审核ID}` | 查看审核证据和人工结论 |
-| GET | `/api/audits/history/search` | 按申请单号或公司名称查询历史审核 |
-| GET | `/api/audits/by-application/{申请单编号}` | 查询同一申请的全部审核版本 |
-| POST | `/api/audits/{审核ID}/decision` | 保存人工结论 |
-| GET | `/api/rules` | 查看规则版本和配置 |
-
-## 9. 测试
+## 验证与设计
 
 ```powershell
-uv run pytest
+uv run pytest -p no:cacheprovider
+node --check src/card_audit/static/app.js
+node --check src/card_audit/static/management.js
+node --check src/card_audit/static/charts.js
 ```
 
-覆盖重点包括：多工作表导入、A/B/C/D数据库隔离、历史窗口不读取未来记录、11项新办规则、2项注销规则、企查查状态核验、单笔/批量结果以及人工结论留痕。
-
-## 10. 第二阶段数据 API
-
-审核逻辑只依赖 `ApplicationDataSource` 接口，当前启用的是 `DatabaseApplicationDataSource`。项目同时保留兼容的 `ExcelApplicationDataSource` 和预留的 `CustomsApiApplicationDataSource`。
-
-当电子口岸正式接口可用时，可配置：
-
-```dotenv
-CARD_AUDIT_DATA_SOURCE_TYPE=customs_api
-CARD_AUDIT_CUSTOMS_API_BASE_URL=http://customs-data.internal
-CARD_AUDIT_CUSTOMS_API_API_KEY=internal-token
-```
-
-预留接口约定为：
-
-```http
-GET /audit-data/snapshot
-Authorization: Bearer internal-token
-```
-
-返回一个带 `source_version`、`generated_at` 和 `items` 的完整分析快照。使用完整快照是因为法人、操作员、电话和地址关联规则必须查询其他申请记录。
+覆盖导入幂等与错误回滚、多操作员、护照、阈值和状态隔离、名单开关与导入事务、规则持久化、多次审核/批任务归属、筛选导出、统计分母、模型脱敏和PDF。完整业务设计见 `docs/superpowers/specs/2026-10-27-card-refactor-design.md`，实施记录见 `docs/superpowers/plans/2026-10-27-card-refactor.md`。

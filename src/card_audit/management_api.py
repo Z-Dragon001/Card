@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date,datetime,timezone,timedelta
+from typing import Any
+
+from fastapi import APIRouter,HTTPException,Query,Request,UploadFile,File
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from card_audit.analytics import build_statistics,statistics_report
+from card_audit.exports import export_audits,read_risk_upload,workbook_bytes,RISK_HEADERS,report_pdf
+from card_audit.models import BusinessType,RiskLevel
+from card_audit.review_state import history_freshness
+
+router=APIRouter(prefix='/api')
+
+
+@router.patch('/rules/{rule_id}')
+def update_rule(rule_id:str,payload:dict[str,Any],request:Request):
+    try:return request.app.state.audit_service.rule_engine.update_rule(rule_id,payload)
+    except KeyError as exc:raise HTTPException(404,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.get('/risk-lists/{kind}')
+def list_risks(kind:str,request:Request,query:str='',enabled:bool|None=None):
+    try:return request.app.state.risk_store.list(kind,query,enabled)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.post('/risk-lists/{kind}')
+def add_risk(kind:str,payload:dict[str,Any],request:Request):
+    try:return request.app.state.risk_store.upsert(kind,payload)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.patch('/risk-lists/{kind}/settings')
+def risk_settings(kind:str,payload:dict[str,Any],request:Request):
+    if not isinstance(payload.get('enabled'),bool):raise HTTPException(422,'enabled必须为布尔值')
+    try:return request.app.state.risk_store.set_enabled(kind,payload['enabled'])
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.patch('/risk-lists/{kind}/entries/{item_id}')
+def edit_risk(kind:str,item_id:str,payload:dict[str,Any],request:Request):
+    try:return request.app.state.risk_store.update(kind,item_id,payload)
+    except KeyError as exc:raise HTTPException(404,str(exc)) from exc
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.delete('/risk-lists/{kind}/entries/{item_id}')
+def delete_risk(kind:str,item_id:str,request:Request):
+    try:
+        if not request.app.state.risk_store.delete(kind,item_id):raise HTTPException(404,'名单不存在')
+        return {'deleted':True}
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.get('/risk-lists/{kind}/template')
+def risk_template(kind:str,request:Request):
+    try:request.app.state.risk_store._kind(kind)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    return Response(workbook_bytes(RISK_HEADERS,[],'名单模板'),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition':f'attachment; filename="risk-{kind.lower()}-template.xlsx"'})
+
+
+@router.post('/risk-lists/{kind}/import')
+def import_risks(kind:str,request:Request,file:UploadFile=File(...)):
+    try:
+        rows=read_risk_upload(file.filename or '',file.file.read(10*1024*1024+1))
+        return request.app.state.risk_store.import_rows(kind,rows)
+    except (ValueError,UnicodeError) as exc:raise HTTPException(422,str(exc)) from exc
+
+
+def _batch_audit_search(request,business_type=None,application_status='',date_from=None,date_to=None,query='',job_id='',page=1,page_size=30,*,risk_only=True,risk_level='',reviewed_from=None,reviewed_to=None):
+    if date_from and date_to and date_from>date_to:raise HTTPException(422,'开始日期不能晚于结束日期')
+    if reviewed_from and reviewed_to and reviewed_from>reviewed_to:raise HTTPException(422,'审核开始日期不能晚于结束日期')
+    return request.app.state.store.search_audits(business_type=business_type,application_status=application_status,
+        date_from=date_from.isoformat() if date_from else '',date_to=date_to.isoformat() if date_to else '',
+        query=query,job_id=job_id,origin='BATCH',risk_only=risk_only,risk_level=risk_level,
+        application_dates=True,page=page,page_size=page_size,
+        reviewed_from=reviewed_from.isoformat() if reviewed_from else '',reviewed_to=reviewed_to.isoformat() if reviewed_to else '')
+
+
+@router.get('/batch-history')
+def batch_history(request:Request,business_type:BusinessType|None=None,application_status:str='',date_from:date|None=None,
+    date_to:date|None=None,query:str='',job_id:str='',risk_only:bool=False,risk_level:RiskLevel|None=None,
+    page:int=Query(1,ge=1),page_size:int=Query(30,ge=1,le=200),reviewed_from:date|None=None,reviewed_to:date|None=None):
+    items,total=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,page,page_size,
+        risk_only=risk_only,risk_level=risk_level.value if risk_level else '',reviewed_from=reviewed_from,reviewed_to=reviewed_to)
+    for item in items:
+        audit=request.app.state.store.get_audit(item['audit_id'])
+        item['review_state']=history_freshness(request.app.state.data_source,item['application_no'],BusinessType(item['business_type']),audit)
+    return {'items':items,'total':total,'page':page,'page_size':page_size}
+
+
+@router.get('/batch-history/export')
+def batch_history_export(request:Request,business_type:BusinessType|None=None,application_status:str='',date_from:date|None=None,
+    date_to:date|None=None,query:str='',job_id:str='',risk_only:bool=False,risk_level:RiskLevel|None=None,
+    reviewed_from:date|None=None,reviewed_to:date|None=None):
+    rows,_=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,1,1000000,
+        risk_only=risk_only,risk_level=risk_level.value if risk_level else '',reviewed_from=reviewed_from,reviewed_to=reviewed_to)
+    results=[request.app.state.store.get_audit(row['audit_id']) for row in rows]
+    return Response(export_audits(results,title='批量审核历史'),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition':'attachment; filename="batch-audit-history.xlsx"'})
+
+
+@router.get('/batch-risks')
+def batch_risks(request:Request,business_type:BusinessType|None=None,application_status:str='',date_from:date|None=None,
+    date_to:date|None=None,query:str='',job_id:str='',page:int=Query(1,ge=1),page_size:int=Query(30,ge=1,le=200)):
+    items,total=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,page,page_size)
+    return {'items':items,'total':total,'page':page,'page_size':page_size}
+
+
+@router.get('/batch-risks/export')
+def risk_export(request:Request,business_type:BusinessType|None=None,application_status:str='',date_from:date|None=None,
+    date_to:date|None=None,query:str='',job_id:str=''):
+    rows,_=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,1,1000000)
+    results=[request.app.state.store.get_audit(row['audit_id']) for row in rows]
+    return Response(export_audits(results),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition':'attachment; filename="batch-risk-audits.xlsx"'})
+
+
+def _statistics(request,business_type,date_from,date_to):
+    source=request.app.state.data_source
+    records=[]
+    for kind in BusinessType:
+        try:records.extend(source.get_all_for_analysis(kind))
+        except FileNotFoundError:pass
+    # Read only latest results for aggregation, rather than loading every review version.
+    audits=request.app.state.store.current_audits()
+    try:return build_statistics(records,audits,date_from,date_to,business_type)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@router.get('/analytics')
+def analytics(request:Request,business_type:BusinessType|None=None,date_from:date|None=None,date_to:date|None=None):
+    return _statistics(request,business_type,date_from,date_to)
+
+
+class ReportRequest(BaseModel):
+    business_type:BusinessType|None=None
+    date_from:date|None=None
+    date_to:date|None=None
+
+
+@router.post('/analytics/report')
+def create_report(payload:ReportRequest,request:Request):
+    stats=_statistics(request,payload.business_type,payload.date_from,payload.date_to)
+    text,generated_by=statistics_report(stats,request.app.state.audit_service.llm_provider)
+    report={'report_id':str(uuid.uuid4()),'report':text,'generated_by':generated_by,'statistics':stats,
+            'created_at':datetime.now(timezone(timedelta(hours=8))).isoformat()}
+    with request.app.state.store._connect() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS analytics_reports (report_id TEXT PRIMARY KEY,report_json TEXT NOT NULL)')
+        c.execute('INSERT INTO analytics_reports VALUES (?,?)',(report['report_id'],json.dumps(report,ensure_ascii=False)))
+    return report
+
+
+@router.get('/analytics/report/{report_id}.pdf')
+def download_report(report_id:str,request:Request):
+    with request.app.state.store._connect() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS analytics_reports (report_id TEXT PRIMARY KEY,report_json TEXT NOT NULL)')
+        row=c.execute('SELECT report_json FROM analytics_reports WHERE report_id=?',(report_id,)).fetchone()
+    if not row:raise HTTPException(404,'报告不存在，请先生成报告')
+    return Response(report_pdf(json.loads(row['report_json'])),media_type='application/pdf',
+                    headers={'Content-Disposition':'attachment; filename="card-business-report.pdf"'})

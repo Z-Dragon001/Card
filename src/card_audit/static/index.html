@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=20261012.1" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261028.4" />
   </head>
   <body>
     <div class="app-shell">
@@ -45,15 +45,15 @@
         <section id="singleView" class="view active">
           <div class="stats" id="stats">
             <article><span>数据总量</span><strong id="statTotal">—</strong><small>当前业务数据源</small></article>
-            <article><span>历史审核</span><strong id="statHistory">0</strong><small>按申请单保留最新记录</small></article>
-            <article><span>规则数量</span><strong id="statRules">—</strong><small>按新办和注销区分</small></article>
+            <article><span>单笔审核历史</span><strong id="statHistory">0</strong><small>仅单笔结果，按申请单去重</small></article>
+            <article><span>已启用规则</span><strong id="statRules">—</strong><small>新办三阶段与风险名单</small></article>
             <article><span>最终权限</span><strong>人工</strong><small>系统仅提供建议</small></article>
           </div>
 
           <div class="workspace-grid">
             <section class="panel history-panel">
               <div class="panel-head">
-                <div><h2>历史审核记录</h2><p>按申请单号或公司名称查询</p></div>
+                <div><h2>单笔审核历史</h2><p>仅显示单笔审核 · 每张申请单一条</p></div>
                 <span id="historyCount" class="count-pill">0 条</span>
               </div>
               <div class="search-row">
@@ -61,6 +61,7 @@
                 <button id="historySearchButton" class="icon-button" aria-label="搜索">查</button>
               </div>
               <div id="historyList" class="application-list"></div>
+              <div id="historyPager" class="pagination history-pagination"></div>
             </section>
 
             <section class="panel detail-panel">
@@ -68,10 +69,10 @@
                 <div>
                   <span class="section-kicker">QUICK REVIEW</span>
                   <label for="applicationNoInput">申请单号</label>
-                  <p>选择新办或注销业务并输入待审核表中的申请单号。</p>
+                  <p>选择业务并输入申请单号，从当前业务数据库读取申请信息。</p>
                 </div>
                 <div class="audit-entry-controls">
-                  <select id="singleBusinessType" aria-label="业务类型"><option value="NEW">新办</option><option value="CANCEL">注销</option></select>
+                  <select id="singleBusinessType" aria-label="业务类型"><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select>
                   <input id="applicationNoInput" autocomplete="off" placeholder="请输入完整申请单号" required />
                   <button id="runAudit" class="primary-button" type="submit">开始审核</button>
                 </div>
@@ -97,59 +98,60 @@
         </section>
 
         <section id="batchView" class="view">
-          <div class="batch-hero">
-            <div><p class="eyebrow">BATCH REVIEW</p><h2>批量生成三阶段审核结果</h2><p>按申请日期和状态筛选，逐笔执行与单笔审核相同的规则。</p></div>
-            <button id="startBatch" class="primary-button">审核已选择的 <span id="selectedCount">0</span> 条</button>
-          </div>
           <section class="panel batch-filter-panel">
             <div class="batch-filter-heading">
               <span class="filter-mark">筛</span>
               <div><strong>筛选待审核申请</strong><p>组合申请日期、状态和关键词快速定位记录</p></div>
             </div>
             <div class="batch-filters">
-              <label>业务类型<select id="batchBusinessType"><option value="NEW">新办</option><option value="CANCEL">注销</option></select></label>
+              <label>业务类型<select id="batchBusinessType"><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select></label>
               <label>申请日期起<input id="batchDateFrom" type="date" /></label>
               <label>申请日期止<input id="batchDateTo" type="date" /></label>
               <label>申请单状态<select id="batchStatus"><option value="">全部状态</option></select></label>
               <label>关键词<input id="batchQuery" placeholder="申请单号 / 公司名称" /></label>
-              <button id="applyBatchFilters" class="primary-button filter-action" type="button">应用筛选</button>
+              <button id="startBatch" class="primary-button filter-action" type="button">开始批量审核</button>
             </div>
           </section>
-          <div class="batch-grid">
-            <section class="panel">
-              <div class="panel-head"><div><h2>选择申请</h2><p id="batchFilterSummary">请选择需要审核的记录</p></div><button id="selectAll" class="text-button">全选当前结果</button></div>
-              <div id="batchApplicationList" class="batch-list"></div>
+          <div id="batchFilterSummary" class="filter-feedback" aria-live="polite">正在统计符合条件的申请单…</div>
+          <details id="batchTaskProgress" class="panel batch-task-progress">
+            <summary><strong>任务进度</strong><span id="batchJobCount" class="count-pill">0 次</span><small>查看批量任务的执行状态与失败原因</small></summary>
+            <div class="batch-task-toolbar"><span>任务用于跟踪执行进度；下方历史按申请单展示。</span><button id="reloadJobs" class="text-button">刷新任务与历史</button></div>
+            <div id="batchJobs" class="job-list"></div>
+          </details>
+          <div class="batch-workspace">
+            <section class="panel history-panel batch-history-panel">
+              <div class="panel-head"><div><h2>批量审核历史</h2><p>仅显示批量审核 · 每张申请单一条</p></div><span id="batchHistoryCount" class="count-pill">0</span></div>
+              <div class="search-row">
+                <input id="batchHistoryQuery" type="search" placeholder="搜索申请单号 / 公司名称" aria-label="搜索批量审核历史" />
+                <button id="filterBatchHistory" class="icon-button" aria-label="查询批量历史">查</button>
+              </div>
+              <div id="batchHistoryList" class="application-list"></div><div id="batchHistoryPager" class="pagination history-pagination"></div>
             </section>
-            <section class="panel">
-              <div class="panel-head"><div><h2>任务记录</h2><p>可查看进度和高风险数量</p></div><button id="reloadJobs" class="text-button">刷新</button></div>
-              <div id="batchJobs" class="job-list"></div>
+            <section class="panel batch-results-panel" aria-labelledby="batchResultsHeading">
+              <div class="panel-head"><div><h2 id="batchResultsHeading">历史审核结果 <span id="batchResultsCount" class="count-pill">0</span></h2><p>按业务、时间和风险筛选批量审核历史</p></div><button id="exportBatchHistory" class="primary-button" type="button">导出筛选结果</button></div>
+              <form id="batchResultFilters" class="batch-result-filters">
+                <div class="batch-result-filter-grid">
+                  <label>业务类型<select id="riskBusinessType"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select></label>
+                  <label>风险类型<select id="batchHistoryRisk"><option value="">全部审核结果</option><option value="RISK">仅看风险</option><option value="HIGH">高风险</option><option value="MEDIUM_HIGH">中风险</option><option value="LOW">低风险</option><option value="NONE">无明显风险</option><option value="UNKNOWN">未核验</option></select></label>
+                  <label>申请单状态<select id="riskApplicationStatus"><option value="">全部状态</option></select></label>
+                  <label>所属批次<select id="batchHistoryJobFilter"><option value="">全部批次</option></select></label>
+                  <label>申请日期起<input id="riskDateFrom" type="date"/></label><label>申请日期止<input id="riskDateTo" type="date"/></label>
+                  <label>审核日期起<input id="batchReviewedFrom" type="date"/></label><label>审核日期止<input id="batchReviewedTo" type="date"/></label>
+                </div>
+                <div class="batch-result-actions"><input id="batchResultQuery" type="search" placeholder="搜索申请单号 / 公司名称" aria-label="搜索历史审核结果"/><button class="primary-button" type="submit">查询记录</button><button id="resetBatchResults" class="secondary-button" type="button">重置</button></div>
+              </form>
+              <p id="batchResultsScope" class="batch-results-scope" aria-live="polite">全部批量审核记录 · 每张申请单显示最新一次批量结果</p>
+              <div id="batchResultsList" class="batch-results-list"></div>
+              <div id="batchResultsPager" class="pagination"></div>
             </section>
           </div>
-          <section id="batchResultsPanel" class="panel batch-results-panel hidden">
-            <div class="panel-head"><div><h2>批量审核结果</h2><p>风险颜色图标与文字同时展示</p></div></div>
-            <div class="table-scroll">
-              <table class="batch-results-table">
-                <thead><tr><th>申请信息</th><th>经办人级别</th><th>经办人意见</th><th>公司级别</th><th>公司意见</th><th>操作员级别</th><th>操作员意见</th></tr></thead>
-                <tbody id="batchResultsBody"></tbody>
-              </table>
-            </div>
-          </section>
         </section>
 
         <section id="rulesView" class="view">
-          <div class="rules-hero"><p class="eyebrow">AUDIT RULEBOOK</p><h2>风险规则与数据可用性</h2><p>规则结论与模型摘要分离；缺少数据时明确显示“未核验”。</p></div>
           <div id="rulesGrid" class="rules-grid"></div>
         </section>
 
         <section id="riskListView" class="view">
-          <div class="module-hero risk-list-hero">
-            <div>
-              <p class="eyebrow">RISK WATCHLIST</p>
-              <h2>风险名单库</h2>
-              <p>集中维护用户、地区与公司风险名单，为辅助审核提供可追溯的提醒依据。</p>
-            </div>
-            <span class="prototype-badge">前端原型 · 待接入接口</span>
-          </div>
           <section class="panel risk-list-panel">
             <div class="module-toolbar">
               <div class="tab-switch" role="tablist" aria-label="风险名单分类">
@@ -161,14 +163,15 @@
                 <input id="riskSearch" type="search" placeholder="搜索名称、证件号或说明" aria-label="搜索风险名单" />
                 <select id="riskStatus" aria-label="风险名单状态"><option value="">全部状态</option><option value="ACTIVE">启用中</option><option value="INACTIVE">已停用</option></select>
                 <button id="riskUploadButton" class="primary-button" type="button">上传名单文件</button>
-                <input id="riskUploadInput" class="hidden" type="file" accept=".xlsx,.xls,.csv" />
+                <input id="riskUploadInput" class="hidden" type="file" accept=".xlsx,.csv" />
+                <button id="addRiskButton" class="secondary-button" type="button">＋ 单条添加</button>
               </div>
             </div>
             <div class="risk-summary-strip">
               <div><span>当前分类</span><strong id="riskCurrentCategory">用户黑名单</strong></div>
               <div><span>名单数量</span><strong id="riskTotalCount">—</strong></div>
               <div><span>启用数量</span><strong id="riskActiveCount">—</strong></div>
-              <div><span>最近更新</span><strong id="riskLastUpdated">待接入</strong></div>
+              <div class="risk-toggle-cell"><div><span>整体启用</span><strong id="riskGlobalState">—</strong></div><label class="switch"><input id="riskGlobalToggle" type="checkbox" aria-label="整体启用当前黑名单"/><span></span></label></div>
             </div>
             <div class="table-scroll risk-table-wrap">
               <table class="risk-table">
@@ -176,41 +179,26 @@
                 <tbody id="riskTableBody"></tbody>
               </table>
             </div>
-            <div class="risk-list-note"><span class="info-mark">i</span>支持 Excel / CSV 批量导入。正式接入后将执行模板校验、重复合并、导入批次留痕和权限审核。</div>
+            <div class="risk-list-note"><span class="info-mark">i</span><span>整体开关与单条开关同时开启后生效，命中标为高风险。<a id="riskTemplate" href="/api/risk-lists/USER/template">下载导入模板</a></span></div>
           </section>
         </section>
 
         <section id="businessStatsView" class="view">
-          <div class="module-hero stats-hero">
-            <div>
-              <p class="eyebrow">BUSINESS INSIGHTS</p>
-              <h2>业务分析</h2>
-              <p>按新办、注销和日期范围查看业务规模、审核状态及风险分布。</p>
-            </div>
-            <span class="prototype-badge">前端原型 · 待接入统计接口</span>
-          </div>
-          <section class="panel stats-filter-panel">
-            <div class="filter-heading"><span class="filter-mark">析</span><div><strong>统计范围</strong><p>选择业务类型和日期范围后刷新可视化结果</p></div></div>
-            <div class="stats-filters">
-              <label>业务类型<select id="statsBusinessType"><option value="ALL">全部业务</option><option value="NEW">新办业务</option><option value="CANCEL">注销业务</option></select></label>
-              <label>开始日期<input id="statsDateFrom" type="date" value="2026-01-01" /></label>
-              <label>结束日期<input id="statsDateTo" type="date" value="2026-12-31" /></label>
-              <button id="refreshStats" class="primary-button" type="button">更新统计</button>
-            </div>
-          </section>
           <div id="statsKpis" class="stats kpi-grid"></div>
+          <div id="statsReviewCoverage" class="review-coverage-strip" aria-live="polite"></div>
           <div class="business-chart-grid">
             <section class="panel chart-panel">
-              <div class="panel-head"><div><h2>业务趋势</h2><p>按月份统计申请量和审核完成量</p></div><span class="prototype-badge light">示例数据</span></div>
+              <div class="panel-head"><div><h2>业务趋势</h2><p>成功办理量：已处理 + 制卡中</p></div><div class="tab-switch"><button type="button" data-trend-mode="time" class="tab-button active">按时间</button><button type="button" data-trend-mode="region" class="tab-button">按地区</button></div></div>
+              <div class="trend-filters"><select id="statsBusinessType" aria-label="趋势业务类型"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select><input id="statsDateFrom" type="date" aria-label="趋势开始日期"/><input id="statsDateTo" type="date" aria-label="趋势结束日期"/><button id="refreshStats" class="secondary-button" type="button">查询</button></div>
               <div id="businessTrendChart" class="trend-chart" aria-label="业务趋势图"></div>
             </section>
             <section class="panel chart-panel">
-              <div class="panel-head"><div><h2>业务构成</h2><p>新办与注销的数量占比</p></div></div>
+              <div class="panel-head"><div><h2>业务构成</h2><p>全量数据 · 四类业务申请占比</p></div></div>
               <div id="businessMixChart" class="mix-chart"></div>
             </section>
           </div>
           <section class="panel summary-panel">
-            <div class="panel-head"><div><h2>智能统计摘要</h2><p>根据当前筛选结果生成业务概览，正式接入后由大模型完成总结。</p></div><span class="summary-status"><i></i>待生成</span></div>
+            <div class="panel-head"><div><h2>智能统计摘要</h2><p>根据实际数据生成分析报告，保留本次统计范围。</p></div><a id="downloadStatsPdf" class="secondary-button hidden">下载 PDF</a></div>
             <div id="statsSummary" class="stats-summary-empty"><div class="empty-symbol small">析</div><div><strong>准备生成统计总结</strong><p>点击“生成分析摘要”，系统将基于当前统计结果整理趋势、异常和建议关注点。</p></div><button id="generateStatsSummary" class="secondary-button" type="button">生成分析摘要</button></div>
           </section>
         </section>
@@ -226,11 +214,13 @@
         <div class="assistant-business-switch" role="group" aria-label="选择业务类型">
           <button class="active" type="button" data-assistant-business="NEW" aria-pressed="true">新办业务</button>
           <button type="button" data-assistant-business="CANCEL" aria-pressed="false">注销业务</button>
+          <button type="button" data-assistant-business="REPLACE" aria-pressed="false">补办业务</button>
+          <button type="button" data-assistant-business="CHANGE" aria-pressed="false">变更业务</button>
         </div>
         <div id="assistantMessages" class="assistant-messages" role="log" aria-live="polite" aria-relevant="additions">
           <article class="assistant-message assistant-message-bot">
             <div class="assistant-message-label">审核助手</div>
-            <div class="assistant-bubble">您好，请先选择新办或注销业务，再输入申请单编号。我会执行对应规则，只返回未通过、未核验或执行异常的项目。</div>
+            <div class="assistant-bubble">请选择业务并输入申请单编号。新办按经办人、公司和每名操作员依次审核；其他业务规则正在完善。</div>
           </article>
         </div>
         <form id="assistantForm" class="assistant-composer">
@@ -245,6 +235,11 @@
       </button>
     </section>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="/assets/app.js?v=20261012.1" defer></script>
+    <dialog id="riskEditor" class="edit-dialog"><form id="riskEditorForm"><div class="dialog-head"><h2 id="riskEditorTitle">添加名单</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><input id="riskEditId" type="hidden"/><label>名单主体<input id="riskSubject" required placeholder="人员姓名、公司名称或完整地区"/></label><label>分类<input id="riskCategory" placeholder="可选，如经办人、法人"/></label><label id="riskIdentifierLabel">识别号<input id="riskIdentifier" placeholder="证件号、信用代码或地区编码"/></label><label>纳入原因<textarea id="riskReason" rows="3" placeholder="说明核查原因"></textarea></label><label class="inline-check"><input id="riskEntryEnabled" type="checkbox" checked/>启用此记录</label><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button class="primary-button" type="submit">保存名单</button></div></form></dialog>
+    <dialog id="auditDetailDialog" class="audit-dialog"><div class="dialog-head"><h2>申请单审核详情</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><div id="modalAuditContent"></div></dialog>
+    <dialog id="batchConfirmDialog" class="edit-dialog"><div class="dialog-head"><h2>确认开始批量审核</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p id="batchConfirmText"></p><p class="muted-note">逐笔执行当前已启用规则，结果保存在独立审核库。</p><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="confirmStartBatch" type="button" class="primary-button">确定开始</button></div></dialog>
+    <script src="/assets/management.js?v=20261028.4" defer></script>
+    <script src="/assets/charts.js?v=20261028.4" defer></script>
+    <script src="/assets/app.js?v=20261028.4" defer></script>
   </body>
 </html>

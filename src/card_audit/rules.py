@@ -1,1034 +1,236 @@
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass, field
+import re
+import threading
+from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
-from typing import Callable
+from functools import lru_cache
 
-from card_audit.associations import AssociationIndex, operators_for
-from card_audit.models import (
-    ApplicationRecord,
-    AuditStage,
-    BusinessType,
-    EnterpriseCheck,
-    EvidenceSubject,
-    RiskLevel,
-    RuleDefinition,
-    RuleEvidenceTrace,
-    RuleResult,
-    RuleSet,
-    RuleStageFinding,
-    RuleStatus,
-    OperatorRequestState,
-)
-from card_audit.normalization import (
-    address,
-    failed_status,
-    mailing_address,
-    person_key,
-    phone,
-    region,
-)
+from card_audit.associations import operators_for
+from card_audit.models import (AuditStage, BusinessType, EnterpriseCheck, RiskLevel, RuleDefinition,
+                               RuleResult, RuleSet, RuleStageFinding, RuleStatus, OperatorRequestState)
+from card_audit.normalization import compact, identifier, phone, text
 
 
-@dataclass
-class RuleContext:
-    record: ApplicationRecord
-    all_index: AssociationIndex
-    _indexes: dict[int, AssociationIndex] = field(default_factory=dict)
+def exact_address(value):
+    raw=re.sub(r'[（(](?:自主申报|住所申报|申报承诺)[）)]','',text(value))
+    # Preserve digits and apartment numbers; normalize punctuation only.
+    raw=re.sub(r'[-—－]+','-',raw)
+    return re.sub(r'[\s,，。.;；:：]+','',raw).lower()
 
-    def index(self, window_days: int) -> AssociationIndex | None:
-        """Return history ending at the current application time (no future leakage)."""
-        if not self.record.application_time:
-            return None
-        if window_days not in self._indexes:
-            start = self.record.application_time - timedelta(days=window_days)
-            records = [
-                item
-                for item in self.all_index.records
-                if item.business_type == self.record.business_type
-                and item.application_time is not None
-                and start <= item.application_time <= self.record.application_time
-            ]
-            self._indexes[window_days] = AssociationIndex.build(records)
-        return self._indexes[window_days]
+
+def shared_address(value):
+    raw=re.sub(r'[（(](?:自主申报|住所申报|申报承诺)[）)]','',text(value))
+    raw=re.sub(r'[-—－]+\s*\d+[A-Za-z]?\s*$', '',raw)
+    raw=re.sub(r'(?<=[栋幢])(?:\d+单元)?\d+(?:室|房)?\s*$','',raw)
+    raw=re.sub(r'(?<=号楼)(?:\d+单元)?\d+(?:室|房)?\s*$','',raw)
+    raw=re.sub(r'\d+(?:室|房)\s*$','',raw)
+    return compact(raw)
+
+
+@lru_cache(maxsize=1)
+def _hubei_regions():
+    data=json.loads((Path(__file__).parent/'static/hubei-counties.json').read_text(encoding='utf-8'))
+    return [(f['properties']['region'],f['properties']['name']) for f in data['features']]
+
+
+def address_region(value):
+    raw=re.sub(r'\s+','',text(value))
+    if raw.startswith('湖北省'):
+        raw=raw.replace('监利县','监利市')
+        matches=[(raw.index(area),area) for area,_ in _hubei_regions() if area in raw]
+        if matches:return min(matches,key=lambda p:(p[0],-len(p[1])))[1]
+        matches=[area for area,name in _hubei_regions() if name in raw and
+                 (area=='湖北省'+name or area.removeprefix('湖北省').removesuffix(name) in raw)]
+        return max(matches,key=len) if matches else ''
+    # Stop at the first complete province/city/district; some crawled fields repeat the full address.
+    match=re.match(r'(.{2,8}省)(.{2,12}?(?:市|自治州|地区))(.{1,18}?(?:区|县|市))',raw)
+    if match: return ''.join(match.groups())
+    match=re.match(r'(北京市|上海市|天津市|重庆市)(.{1,15}?(?:区|县))',raw)
+    if match: return ''.join(match.groups())
+    # Hubei province-administered cities are county-level themselves.
+    match=re.match(r'(湖北省)(仙桃市|潜江市|天门市|神农架林区)',raw)
+    return ''.join(match.groups()) if match else ''
+
+
+def people(record):
+    return [('AGENT',record.agent_id,record.agent_phone),('LEGAL',record.legal_person_id,record.legal_person_phone),
+            *[('OPERATOR',o.person_id,o.phone) for o in operators_for(record)]]
+
+
+def evidence_record(r):
+    return {k:getattr(r,k) for k in ('application_no','company_name','unified_social_credit_code','application_status',
+            'company_address','agent_name','agent_id','agent_phone','legal_person_name','legal_person_id','legal_person_phone')} | {
+                'application_time':r.application_time.isoformat() if r.application_time else None,
+                'operators':[o.model_dump(mode='json') for o in operators_for(r)],'source_file':r.source_file,
+                'source_sheet':r.source_sheet,'source_row':r.source_row}
+
+
+class HistoryLookup:
+    def __init__(self,index):
+        self.by_person=defaultdict(list); self.by_phone=defaultdict(list)
+        self.by_exact=defaultdict(list); self.by_shared=defaultdict(list); self.by_region=defaultdict(list)
+        for r in index.records:
+            if r.business_type != BusinessType.NEW or r.application_status not in {'制卡中','已处理'}: continue
+            for role,pid,number in people(r):
+                if identifier(pid): self.by_person[(role,identifier(pid))].append(r)
+                if phone(number): self.by_phone[phone(number)].append(r)
+            for target,key in [(self.by_exact,exact_address(r.company_address)),
+                               (self.by_shared,shared_address(r.company_address)),
+                               (self.by_region,address_region(r.company_address_region or r.company_address))]:
+                if key: target[key].append(r)
 
 
 class RuleEngine:
-    def __init__(self, config_path: Path) -> None:
-        self.config_path = Path(config_path)
-        self.rule_set = self._load_rule_set()
-        self._executors: dict[str, Callable[..., RuleResult]] = {
-            name.removeprefix("_rule_"): getattr(self, name)
-            for name in dir(self)
-            if name.startswith("_rule_")
-        }
+    def __init__(self,config_path: Path,risk_store=None):
+        self.config_path=Path(config_path)
+        self._base=RuleSet.model_validate_json(self.config_path.read_text(encoding='utf-8'))
+        self.risk_store=risk_store
+        self._index=None; self._lookup=None; self._lock=threading.RLock()
 
-    def _load_rule_set(self) -> RuleSet:
-        return RuleSet.model_validate(
-            json.loads(self.config_path.read_text(encoding="utf-8"))
-        )
+    @property
+    def rule_set(self):
+        result=self._base.model_copy(deep=True)
+        if self.risk_store:
+            overrides=self.risk_store.rule_overrides()
+            for rule in result.rules:
+                if rule.id in overrides:
+                    rule.enabled=bool(overrides[rule.id]['enabled']); rule.priority=RiskLevel(overrides[rule.id]['priority'])
+            if overrides:
+                result.version += '+'+hashlib.sha256(json.dumps(overrides,sort_keys=True).encode()).hexdigest()[:10]
+        result.rules.sort(key=lambda r:([AuditStage.AGENT,AuditStage.COMPANY,AuditStage.OPERATOR].index(r.stage),r.order,r.id))
+        return result
 
-    def run(
-        self,
-        record: ApplicationRecord,
-        index: AssociationIndex,
-        enterprise_check: EnterpriseCheck,
-    ) -> list[RuleResult]:
-        context = RuleContext(record, index)
-        results: list[RuleResult] = []
-        for definition in self.rule_set.rules:
-            if (
-                not definition.enabled
-                or record.business_type not in definition.business_types
-            ):
+    def update_rule(self,rule_id,changes):
+        rule=next((r for r in self.rule_set.rules if r.id==rule_id),None)
+        if not rule: raise KeyError('规则不存在')
+        if not rule.implemented: raise ValueError('该业务规则待实现，暂不能启用')
+        if set(changes)-{'enabled','priority'}: raise ValueError('仅支持修改启用状态与风险级别')
+        priority=RiskLevel(changes.get('priority',rule.priority))
+        if priority not in {RiskLevel.HIGH,RiskLevel.MEDIUM_HIGH,RiskLevel.LOW}: raise ValueError('风险级别必须为高、中、低')
+        if rule.fixed_risk and priority!=RiskLevel.HIGH: raise ValueError('黑名单命中固定为高风险')
+        enabled=changes.get('enabled',rule.enabled)
+        if not isinstance(enabled,bool): raise ValueError('enabled必须为布尔值')
+        self.risk_store.save_rule(rule_id,enabled,priority)
+        return next(r for r in self.rule_set.rules if r.id==rule_id)
+
+    def run(self,record,index,enterprise: EnterpriseCheck):
+        rule_set = self.rule_set
+        with self._lock:
+            if self._index is not index:
+                self._index=index; self._lookup=HistoryLookup(index)
+            lookup=self._lookup
+        results=[]
+        if record.business_type != BusinessType.NEW:
+            return [RuleResult(rule_id='PENDING',rule_name='业务审核规则待完善',status=RuleStatus.NOT_EVALUATED,
+                     risk_level=RiskLevel.UNKNOWN,summary='该业务已接入数据查询和统计，审核规则尚未实现。',source='SYSTEM')]
+        for definition in rule_set.rules:
+            if not definition.enabled or record.business_type not in definition.business_types: continue
+            findings=[]
+            subjects=operators_for(record) if definition.stage==AuditStage.OPERATOR else [None]
+            if definition.stage==AuditStage.OPERATOR and record.operator_request_state==OperatorRequestState.NONE:
+                results.append(RuleResult(rule_id=definition.id,rule_name=definition.name,status=RuleStatus.NOT_APPLICABLE,
+                    risk_level=RiskLevel.NONE,summary='本申请未申请操作员卡',rule_version=rule_set.version))
                 continue
-            executor = self._executors.get(definition.executor)
-            if not executor:
-                results.append(self._result(definition, RuleStatus.ERROR, "规则执行器不存在"))
-                continue
-            try:
-                results.append(executor(definition, record, context, enterprise_check))
-            except Exception as exc:
-                results.append(
-                    self._result(
-                        definition, RuleStatus.ERROR, f"规则执行失败：{type(exc).__name__}"
-                    )
-                )
+            if not subjects: subjects=[None]
+            for operator in subjects:
+                try:
+                    finding=self._evaluate(definition,record,lookup,operator)
+                except (ValueError,TypeError,KeyError) as exc:
+                    finding=RuleStageFinding(stage=definition.stage,subject_role=definition.stage.value,
+                        subject_ref=f'operator:{operator.sequence}' if operator else '',status=RuleStatus.ERROR,
+                        risk_level=RiskLevel.UNKNOWN,summary=f'规则执行失败：{exc}')
+                findings.append(finding)
+            status=next((s for s in (RuleStatus.HIT,RuleStatus.ERROR,RuleStatus.NOT_EVALUATED) if any(f.status==s for f in findings)),RuleStatus.NOT_HIT)
+            results.append(RuleResult(rule_id=definition.id,rule_name=definition.name,status=status,
+                risk_level=definition.priority if status==RuleStatus.HIT else RiskLevel.UNKNOWN if status in {RuleStatus.ERROR,RuleStatus.NOT_EVALUATED} else RiskLevel.NONE,
+                summary='；'.join(f.summary for f in findings),stage_findings=findings,
+                evidence=[e for f in findings if f.status==RuleStatus.HIT for e in f.evidence],
+                source='RISK_LIST' if definition.executor.startswith('blacklist_') else 'DATABASE',rule_version=rule_set.version))
         return results
 
-    def _result(
-        self,
-        definition: RuleDefinition,
-        status: RuleStatus,
-        summary: str,
-        evidence: list[dict] | None = None,
-        required_data: list[str] | None = None,
-        source: str = "EXCEL",
-        risk_level: RiskLevel | None = None,
-        stage_findings: list[RuleStageFinding] | None = None,
-        trace: list[RuleEvidenceTrace] | None = None,
-    ) -> RuleResult:
-        return RuleResult(
-            rule_id=definition.id,
-            rule_name=definition.name,
-            status=status,
-            risk_level=risk_level or definition.priority,
-            summary=summary,
-            evidence=evidence or [],
-            trace=trace or [],
-            required_data=required_data or [],
-            source=source,
-            rule_version=self.rule_set.version,
-            stage_findings=stage_findings or [],
-        )
-
-    def _history(
-        self, definition: RuleDefinition, context: RuleContext
-    ) -> AssociationIndex | None:
-        return context.index(int(definition.threshold.get("window_days", 30)))
-
-    def _missing_time(self, definition: RuleDefinition) -> RuleResult:
-        return self._result(
-            definition,
-            RuleStatus.NOT_EVALUATED,
-            "缺少当前申请时间，无法限定历史分析窗口",
-            required_data=["申请时间"],
-        )
-
-    @staticmethod
-    def _record_trace(
-        evidence_type: str,
-        trigger: dict,
-        current: ApplicationRecord,
-        records: list[ApplicationRecord],
-        role: str = "企业",
-    ) -> RuleEvidenceTrace:
-        subjects: list[EvidenceSubject] = []
-        current_subject = None
-        seen: set[str] = set()
-        for item in records:
-            if item.record_id in seen:
-                continue
-            seen.add(item.record_id)
-            subject = EvidenceSubject(
-                relation="CURRENT" if item.record_id == current.record_id else "HISTORY",
-                role=role,
-                name=item.company_name,
-                application_no=item.application_no,
-                company_name=item.company_name,
-                unified_social_credit_code=item.unified_social_credit_code,
-                application_time=item.application_time,
-                source_sheet=item.source_sheet,
-                source_row=item.source_row,
-            )
-            subjects.append(subject)
-            if subject.relation == "CURRENT":
-                current_subject = subject
-        return RuleEvidenceTrace(
-            evidence_type=evidence_type,
-            trigger=trigger,
-            current_subject=current_subject,
-            related_subjects=subjects,
-        )
-
-    @staticmethod
-    def _person_trace(
-        evidence_type: str,
-        trigger: dict,
-        current: ApplicationRecord,
-        occurrences: list[EvidenceSubject],
-        roles: set[str] | None = None,
-    ) -> RuleEvidenceTrace:
-        subjects = []
-        current_subject = None
-        for item in occurrences:
-            if roles and item.role not in roles:
-                continue
-            item.relation = "CURRENT" if item.application_no == current.application_no else "HISTORY"
-            subjects.append(item)
-            if item.relation == "CURRENT" and current_subject is None:
-                current_subject = item
-        return RuleEvidenceTrace(
-            evidence_type=evidence_type,
-            trigger=trigger,
-            current_subject=current_subject,
-            related_subjects=subjects,
-        )
-
-    def _count_rule(
-        self,
-        definition: RuleDefinition,
-        values: set[str],
-        threshold_name: str,
-        noun: str,
-        evidence_key: str,
-    ) -> RuleResult:
-        threshold = int(definition.threshold.get(threshold_name, 2))
-        values = {value for value in values if value}
-        if len(values) >= threshold:
-            return self._result(
-                definition,
-                RuleStatus.HIT,
-                f"关联{noun}{len(values)}个",
-                [{evidence_key: sorted(values)}],
-            )
-        return self._result(definition, RuleStatus.NOT_HIT, f"未发现关联多个{noun}")
-
-    def _rule_same_legal_person_multiple_companies(
-        self, definition, record, context, enterprise
-    ):
-        index = self._history(definition, context)
-        if index is None:
-            return self._missing_time(definition)
-        key = person_key(record.legal_person_id, record.legal_person_name)
-        if not key:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少法人身份信息",
-                required_data=["法人姓名或证件号"],
-            )
-        records = index.records_by_legal.get(key, [])
-        companies = {item.unified_social_credit_code or item.company_name for item in records}
-        threshold = int(definition.threshold.get("company_count", 2))
-        if len(companies) >= threshold:
-            trace = self._person_trace(
-                "LEGAL_PERSON_MULTIPLE_COMPANIES",
-                {"person": index.person_label(key), "company_count": len(companies)},
-                record,
-                index.person_occurrences_for_key(key),
-                {"法人"},
-            )
-            return self._result(
-                definition,
-                RuleStatus.HIT,
-                f"同一法人近期关联{len(companies)}家企业",
-                [{"companies": sorted(companies)}],
-                trace=[trace],
-            )
-        return self._result(definition, RuleStatus.NOT_HIT, "未发现同一法人关联多家企业")
-
-    def _rule_same_operator_multiple_companies(
-        self, definition, record, context, enterprise
-    ):
-        index = self._history(definition, context)
-        if index is None:
-            return self._missing_time(definition)
-        operators = operators_for(record)
-        if not operators:
-            if record.operator_request_state == OperatorRequestState.NONE:
-                return self._result(definition, RuleStatus.NOT_APPLICABLE, "本申请未申请操作员卡")
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "申请了操作员卡但缺少操作员身份信息",
-                required_data=["操作员姓名或证件号"],
-            )
-        findings = []
-        evidence = []
-        for operator in operators:
-            key = person_key(operator.person_id, operator.name)
-            if not key:
-                findings.append(RuleStageFinding(
-                    stage=AuditStage.OPERATOR,
-                    subject_role=f"操作员{operator.sequence}",
-                    subject_ref=f"operator:{operator.sequence}",
-                    status=RuleStatus.NOT_EVALUATED,
-                    risk_level=definition.priority,
-                    summary="缺少操作员身份信息",
-                    required_data=["操作员姓名或证件号"],
-                ))
-                continue
-            companies: dict[str, dict] = {}
-            for item in index.records_by_operator.get(key, []):
-                company_key = item.unified_social_credit_code or item.company_name
-                company = companies.setdefault(company_key, {
-                    "company_name": item.company_name,
-                    "credit_code": item.unified_social_credit_code,
-                    "application_nos": [],
-                })
-                company["application_nos"].append(item.application_no)
-            if len(companies) >= int(definition.threshold.get("company_count", 2)):
-                details = sorted(
-                    ({**value, "application_nos": sorted(set(value["application_nos"]))} for value in companies.values()),
-                    key=lambda item: (item["company_name"], item["credit_code"]),
-                )
-                evidence.append({
-                    "operator": operator.name,
-                    "company_count": len(companies),
-                    "associated_companies": details,
-                })
-                trace = self._person_trace(
-                    "OPERATOR_MULTIPLE_COMPANIES",
-                    {"person": operator.name, "company_count": len(companies)},
-                    record,
-                    index.person_occurrences_for_key(key),
-                    {"操作员"},
-                )
-                findings.append(RuleStageFinding(
-                    stage=AuditStage.OPERATOR,
-                    subject_role=f"操作员{operator.sequence}",
-                    subject_ref=f"operator:{operator.sequence}",
-                    status=RuleStatus.HIT,
-                    risk_level=definition.priority,
-                    summary=f"同一操作员在{len(companies)}家企业的近期申请中出现",
-                    trace=[trace],
-                ))
+    def _evaluate(self,d,r,lookup,o):
+        role='OPERATOR' if d.stage==AuditStage.OPERATOR else 'AGENT' if d.stage==AuditStage.AGENT else 'LEGAL'
+        pid,number=(o.person_id,o.phone) if o else (r.agent_id,r.agent_phone) if role=='AGENT' else (r.legal_person_id,r.legal_person_phone)
+        label=f'操作员{o.sequence} {o.name}'.strip() if o else '经办人' if role=='AGENT' else '公司/法人'
+        def finding(status,summary,evidence=None):
+            return RuleStageFinding(stage=d.stage,subject_role=label,subject_ref=f'operator:{o.sequence}' if o else '',
+                status=status,risk_level=d.priority if status==RuleStatus.HIT else RiskLevel.UNKNOWN if status==RuleStatus.NOT_EVALUATED else RiskLevel.NONE,
+                summary=summary,evidence=evidence or [])
+        if role=='OPERATOR' and o is None:
+            return finding(RuleStatus.NOT_EVALUATED,'已申请操作员卡但缺少操作员明细')
+        executor=d.executor
+        if executor.startswith('blacklist_'):
+            kind,value={'blacklist_agent':('USER',r.agent_id),'blacklist_legal':('USER',r.legal_person_id),
+                'blacklist_company':('COMPANY',r.unified_social_credit_code),
+                'blacklist_region':('REGION',r.company_address_region or r.company_address),
+                'blacklist_operator':('USER',pid)}[executor]
+            if not value: return finding(RuleStatus.NOT_EVALUATED,'缺少名单比对所需字段')
+            matches=self.risk_store.match(kind,value) if self.risk_store else []
+            return finding(RuleStatus.HIT if matches else RuleStatus.NOT_HIT,
+                f'{label}命中{len(matches)}条名单' if matches else '未命中已启用名单',
+                [{'blacklist_matches':matches}] if matches else [])
+        threshold=int(d.threshold.get('count',1)); candidates=[]; values=set(); key=''; missing=''
+        if executor.endswith('_phones') or executor.endswith('_companies') or executor=='operator_legals':
+            if not identifier(pid): missing='缺少证件号，不能用姓名替代身份比对'
             else:
-                findings.append(RuleStageFinding(
-                    stage=AuditStage.OPERATOR,
-                    subject_role=f"操作员{operator.sequence}",
-                    subject_ref=f"operator:{operator.sequence}",
-                    status=RuleStatus.NOT_HIT,
-                    risk_level=definition.priority,
-                    summary="未发现同一操作员关联多家企业",
-                ))
-        status = self._combine_stage_findings(findings)
-        return self._result(
-            definition,
-            status,
-            "发现操作员关联多家企业" if status == RuleStatus.HIT else "已完成操作员关联企业审核",
-            evidence,
-            stage_findings=findings,
-        )
-
-    def _rule_legal_operator_cross_roles(self, definition, record, context, enterprise):
-        index = self._history(definition, context)
-        if index is None:
-            return self._missing_time(definition)
-        operators = operators_for(record)
-        if not operators:
-            if record.operator_request_state == OperatorRequestState.NONE:
-                return self._result(
-                    definition,
-                    RuleStatus.NOT_APPLICABLE,
-                    "本申请未申请操作员卡",
-                )
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "申请了操作员卡但缺少操作员身份信息",
-                required_data=["操作员姓名或证件号"],
-            )
-        findings = []
-        traces = []
-        keys = {person_key(record.legal_person_id, record.legal_person_name)} - {""}
-        keys.update(
-            person_key(operator.person_id, operator.name)
-            for operator in operators
-            if person_key(operator.person_id, operator.name)
-        )
-        for key in keys:
-            roles = index.roles_by_person.get(key, set())
-            companies = index.companies_by_person.get(key, set())
-            if "法人" in roles and "操作员" in roles and len(companies) >= 2:
-                findings.append(
-                    {
-                        "person": index.person_label(key),
-                        "roles": sorted(roles),
-                        "companies": sorted(companies),
-                    }
-                )
-                traces.append(
-                    self._person_trace(
-                        "PERSON_CROSS_ROLES",
-                        {"person": index.person_label(key), "roles": sorted(roles)},
-                        record,
-                        index.person_occurrences_for_key(key),
-                        {"法人", "操作员"},
-                    )
-                )
-        if findings:
-            return self._result(
-                definition,
-                RuleStatus.HIT,
-                "发现法人和操作员跨企业角色交叉",
-                findings,
-                trace=traces,
-            )
-        return self._result(definition, RuleStatus.NOT_HIT, "未发现跨企业角色交叉")
-
-    def _rule_same_operator_different_legal_people(
-        self, definition, record, context, enterprise
-    ):
-        index = self._history(definition, context)
-        if index is None:
-            return self._missing_time(definition)
-        operators = operators_for(record)
-        if not operators:
-            if record.operator_request_state == OperatorRequestState.NONE:
-                return self._result(definition, RuleStatus.NOT_APPLICABLE, "本申请未申请操作员卡")
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "申请了操作员卡但缺少操作员身份信息",
-                required_data=["操作员姓名或证件号"],
-            )
-        findings = []
-        evidence = []
-        for operator in operators:
-            key = person_key(operator.person_id, operator.name)
-            if not key:
-                findings.append(RuleStageFinding(
-                    stage=AuditStage.OPERATOR,
-                    subject_role=f"操作员{operator.sequence}",
-                    subject_ref=f"operator:{operator.sequence}",
-                    status=RuleStatus.NOT_EVALUATED,
-                    risk_level=definition.priority,
-                    summary="缺少操作员身份信息",
-                ))
-                continue
-            legal_people = index.legal_people_by_operator.get(key, set())
-            if len(legal_people) >= int(definition.threshold.get("legal_person_count", 2)):
-                evidence.append({
-                    "operator": operator.name,
-                    "legal_person_count": len(legal_people),
-                    "companies": sorted(index.companies_by_operator.get(key, set())),
-                })
-                related_legal_people = []
-                for related_record in index.records_by_operator.get(key, []):
-                    related_legal_people.append(
-                        EvidenceSubject(
-                            relation="CURRENT" if related_record.record_id == record.record_id else "HISTORY",
-                            role="法人",
-                            name=related_record.legal_person_name,
-                            person_id=related_record.legal_person_id,
-                            phone=phone(related_record.legal_person_phone),
-                            application_no=related_record.application_no,
-                            company_name=related_record.company_name,
-                            unified_social_credit_code=related_record.unified_social_credit_code,
-                            application_time=related_record.application_time,
-                            source_sheet=related_record.source_sheet,
-                            source_row=related_record.source_row,
-                        )
-                    )
-                trace = RuleEvidenceTrace(
-                    evidence_type="OPERATOR_DIFFERENT_LEGAL_PEOPLE",
-                    trigger={"person": operator.name, "legal_person_count": len(legal_people)},
-                    related_subjects=related_legal_people,
-                )
-                findings.append(RuleStageFinding(
-                    stage=AuditStage.OPERATOR,
-                    subject_role=f"操作员{operator.sequence}",
-                    subject_ref=f"operator:{operator.sequence}",
-                    status=RuleStatus.HIT,
-                    risk_level=definition.priority,
-                    summary=f"同一操作员关联{len(legal_people)}名法人",
-                    trace=[trace],
-                ))
+                candidates=lookup.by_person.get((role,identifier(pid)),[])
+                records=[r,*candidates]
+                if executor.endswith('_phones'):
+                    for record in records:
+                        values.update(phone(num) for pr,p,num in people(record) if pr==role and identifier(p)==identifier(pid) and phone(num))
+                    key='phone_count'
+                    if not phone(number): missing='缺少当前主体手机号'
+                elif executor=='operator_legals':
+                    values={identifier(record.legal_person_id) for record in records if identifier(record.legal_person_id)}
+                    key='legal_person_count'
+                    if not r.legal_person_id: missing='缺少当前法人证件号'
+                else:
+                    values={record.unified_social_credit_code for record in records if record.unified_social_credit_code}
+                    key='company_count'
+                    if not r.unified_social_credit_code: missing='缺少当前企业统一社会信用代码'
+        elif executor.endswith('_phone_people'):
+            if not phone(number): missing='缺少当前主体手机号'
             else:
-                findings.append(RuleStageFinding(
-                    stage=AuditStage.OPERATOR,
-                    subject_role=f"操作员{operator.sequence}",
-                    subject_ref=f"operator:{operator.sequence}",
-                    status=RuleStatus.NOT_HIT,
-                    risk_level=definition.priority,
-                    summary="未发现操作员对应多个法人",
-                ))
-        status = self._combine_stage_findings(findings)
-        return self._result(definition, status, "发现操作员对应多个法人" if status == RuleStatus.HIT else "已完成操作员与法人的关联审核", evidence, stage_findings=findings)
-
-    def _mailing(self, record: ApplicationRecord) -> str:
-        return mailing_address(
-            record.mailing_info,
-            (
-                record.agent_name,
-                record.legal_person_name,
-                *(operator.name for operator in operators_for(record)),
-            ),
-        )
-
-    def _rule_same_mailing_address(self, definition, record, context, enterprise):
-        if not record.mailing_info.strip():
-            return self._result(definition, RuleStatus.NOT_HIT, "邮寄地址为空，按正常情形不触发本规则")
-        index = self._history(definition, context)
-        if index is None:
-            return self._missing_time(definition)
-        normalized = self._mailing(record)
-        if not normalized:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "邮寄信息中未识别出有效地址",
-                required_data=["可识别的邮寄地址"],
-            )
-        records = index.records_by_mailing_address.get(normalized, [])
-        companies = {item.unified_social_credit_code or item.company_name for item in records}
-        threshold = int(definition.threshold.get("company_count", 2))
-        if len(companies) >= threshold:
-            trace = self._record_trace(
-                "MAILING_ADDRESS_REUSED",
-                {"address": normalized, "company_count": len(companies)},
-                record,
-                records,
-            )
-            return self._result(
-                definition,
-                RuleStatus.HIT,
-                f"同一邮寄地址关联{len(companies)}家企业",
-                [{"companies": sorted(companies), "address": normalized}],
-                trace=[trace],
-            )
-        return self._result(definition, RuleStatus.NOT_HIT, "未发现同一邮寄地址关联多家企业")
-
-    def _rule_same_period_same_region(self, definition, record, context, enterprise):
-        index = self._history(definition, context)
-        if index is None:
-            return self._missing_time(definition)
-        if not record.company_address:
-            return self._result(
-                definition, RuleStatus.NOT_EVALUATED, "缺少企业地址", required_data=["企业地址"]
-            )
-        current_region = region(record.company_address)
-        window = timedelta(minutes=int(definition.threshold.get("window_minutes", 60)))
-        nearby = [
-            item
-            for item in index.records_by_region.get(current_region, [])
-            if item.application_time
-            and record.application_time
-            and timedelta(0)
-            <= record.application_time - item.application_time
-            <= window
-        ]
-        companies = {
-            item.unified_social_credit_code or item.company_name for item in nearby
-        }
-        if len(companies) >= int(definition.threshold.get("company_count", 2)):
-            trace = self._record_trace(
-                "SAME_REGION_TIME_WINDOW",
-                {
-                    "region": current_region,
-                    "window_minutes": int(window.total_seconds() / 60),
-                    "company_count": len(companies),
-                },
-                record,
-                nearby,
-            )
-            return self._result(
-                definition,
-                RuleStatus.HIT,
-                f"{current_region}在{int(window.total_seconds() / 60)}分钟内有{len(companies)}家企业办理",
-                [
-                    {
-                        "region": current_region,
-                        "companies": sorted(companies),
-                        "application_nos": sorted(
-                            {item.application_no for item in nearby}
-                        ),
-                    }
-                ],
-                trace=[trace],
-            )
-        return self._result(definition, RuleStatus.NOT_HIT, "未发现同区域同时段集中办理")
-
-    @staticmethod
-    def _combine_stage_findings(findings: list[RuleStageFinding]) -> RuleStatus:
-        if not findings or all(item.status == RuleStatus.NOT_APPLICABLE for item in findings):
-            return RuleStatus.NOT_APPLICABLE
-        if any(item.status == RuleStatus.HIT for item in findings):
-            return RuleStatus.HIT
-        if any(
-            item.status in {RuleStatus.NOT_EVALUATED, RuleStatus.ERROR}
-            for item in findings
-        ):
-            return RuleStatus.NOT_EVALUATED
-        return RuleStatus.NOT_HIT
-
-    def _rule_same_person_multiple_phones(
-        self, definition, record, context, enterprise
-    ):
-        index = self._history(definition, context)
-        if index is None:
-            findings = [
-                RuleStageFinding(
-                    stage=stage,
-                    subject_role=role,
-                    status=RuleStatus.NOT_EVALUATED,
-                    risk_level=definition.priority,
-                    summary="缺少当前申请时间，无法限定历史分析窗口",
-                    required_data=["申请时间"],
-                )
-                for role, stage in (
-                    ("经办人", AuditStage.AGENT),
-                    ("法人", AuditStage.COMPANY),
-                    ("操作员", AuditStage.OPERATOR),
-                )
-            ]
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少当前申请时间，无法限定历史分析窗口",
-                required_data=["申请时间"],
-                stage_findings=findings,
-            )
-        threshold = int(definition.threshold.get("phone_count", 2))
-        findings: list[RuleStageFinding] = []
-        role_values = [
-            ("经办人", AuditStage.AGENT, person_key(record.agent_id, record.agent_name), "agent"),
-            ("法人", AuditStage.COMPANY, person_key(record.legal_person_id, record.legal_person_name), "legal"),
-        ]
-        operators = operators_for(record)
-        if operators:
-            role_values.extend(
-                (f"操作员{operator.sequence}", AuditStage.OPERATOR, person_key(operator.person_id, operator.name), f"operator:{operator.sequence}")
-                for operator in operators
-            )
-        elif record.operator_request_state != OperatorRequestState.NONE:
-            role_values.append(("操作员", AuditStage.OPERATOR, "", "operator"))
-        for role, stage, key, subject_ref in role_values:
-            if not key:
-                findings.append(
-                    RuleStageFinding(
-                        stage=stage,
-                        subject_role=role,
-                        subject_ref=subject_ref,
-                        status=RuleStatus.NOT_EVALUATED,
-                        risk_level=definition.priority,
-                        summary=f"缺少{role}身份信息",
-                        required_data=[f"{role}姓名或证件号"],
-                    )
-                )
-                continue
-            numbers = index.phones_by_person.get(key, set())
-            hit = len(numbers) >= threshold
-            trace = (
-                self._person_trace(
-                    "PERSON_MULTIPLE_PHONES",
-                    {"person": index.person_label(key), "phones": sorted(numbers)},
-                    record,
-                    index.person_occurrences_for_key(key),
-                )
-                if hit
-                else None
-            )
-            findings.append(
-                RuleStageFinding(
-                    stage=stage,
-                    subject_role=role,
-                    status=RuleStatus.HIT if hit else RuleStatus.NOT_HIT,
-                    risk_level=definition.priority,
-                    summary=f"{role}{'使用多个号码' if hit else '未发现使用多个号码'}",
-                    evidence=[
-                        {"person": index.person_label(key), "phones": sorted(numbers)}
-                    ]
-                    if hit
-                    else [],
-                    trace=[trace] if trace else [],
-                )
-            )
-        status = self._combine_stage_findings(findings)
-        return self._result(
-            definition,
-            status,
-            "发现同一人员使用多个号码" if status == RuleStatus.HIT else "三类人员号码关系已完成审核",
-            [item for finding in findings for item in finding.evidence],
-            stage_findings=findings,
-        )
-
-    def _rule_same_phone_multiple_people(self, definition, record, context, enterprise):
-        index = self._history(definition, context)
-        if index is None:
-            findings = [
-                RuleStageFinding(
-                    stage=stage,
-                    subject_role=role,
-                    status=RuleStatus.NOT_EVALUATED,
-                    risk_level=definition.priority,
-                    summary="缺少当前申请时间，无法限定历史分析窗口",
-                    required_data=["申请时间"],
-                )
-                for role, stage in (
-                    ("经办人", AuditStage.AGENT),
-                    ("操作员", AuditStage.OPERATOR),
-                )
-            ]
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少当前申请时间，无法限定历史分析窗口",
-                required_data=["申请时间"],
-                stage_findings=findings,
-            )
-        threshold = int(definition.threshold.get("person_count", 2))
-        findings: list[RuleStageFinding] = []
-        role_values = [
-            (
-                "经办人",
-                AuditStage.AGENT,
-                phone(record.agent_phone),
-                "agent",
-                record.agent_name,
-                record.agent_id,
-            )
-        ]
-        operators = operators_for(record)
-        if operators:
-            role_values.extend(
-                (
-                    f"操作员{operator.sequence}",
-                    AuditStage.OPERATOR,
-                    phone(operator.phone),
-                    f"operator:{operator.sequence}",
-                    operator.name,
-                    operator.person_id,
-                )
-                for operator in operators
-            )
-        elif record.operator_request_state != OperatorRequestState.NONE:
-            role_values.append(("操作员", AuditStage.OPERATOR, "", "operator", "", ""))
-        for role, stage, number, subject_ref, subject_name, subject_id in role_values:
-            if not number:
-                findings.append(
-                    RuleStageFinding(
-                        stage=stage,
-                        subject_role=role,
-                        subject_ref=subject_ref,
-                        status=RuleStatus.NOT_EVALUATED,
-                        risk_level=definition.priority,
-                        summary=f"缺少{role}电话号码",
-                        required_data=[f"{role}电话号码"],
-                    )
-                )
-                continue
-            people = index.people_by_phone.get(number, set())
-            hit = len(people) >= threshold
-            trace = (
-                self._phone_trace(
-                    index,
-                    record,
-                    number,
-                    role,
-                    subject_name,
-                    subject_id,
-                )
-                if hit
-                else None
-            )
-            evidence = [trace.model_dump(mode="json")] if trace else []
-            findings.append(
-                RuleStageFinding(
-                    stage=stage,
-                    subject_role=role,
-                    status=RuleStatus.HIT if hit else RuleStatus.NOT_HIT,
-                    risk_level=definition.priority,
-                    summary=f"{role}号码{'对应多个人员' if hit else '未发现对应多个人员'}",
-                    evidence=evidence,
-                    trace=[trace] if trace else [],
-                )
-            )
-        status = self._combine_stage_findings(findings)
-        return self._result(
-            definition,
-            status,
-            "发现同一号码对应多个人员" if status == RuleStatus.HIT else "经办人和操作员号码关系已完成审核",
-            [item for finding in findings for item in finding.evidence],
-            stage_findings=findings,
-        )
-
-    @staticmethod
-    def _phone_trace(
-        index: AssociationIndex,
-        record: ApplicationRecord,
-        number: str,
-        role: str,
-        subject_name: str,
-        subject_id: str,
-    ) -> RuleEvidenceTrace:
-        base_role = "操作员" if role.startswith("操作员") else role
-        occurrences = index.person_occurrences_for_phone(number)
-        current_subject = None
-        for item in occurrences:
-            is_current = (
-                item.application_no == record.application_no
-                and item.role == base_role
-                and (not subject_id or item.person_id == subject_id)
-                and (not subject_name or item.name == subject_name)
-            )
-            item.relation = "CURRENT" if is_current else "HISTORY"
-            if is_current and current_subject is None:
-                current_subject = item
-        return RuleEvidenceTrace(
-            evidence_type="PHONE_REUSED_BY_MULTIPLE_PEOPLE",
-            trigger={"phone": number},
-            current_subject=current_subject,
-            related_subjects=occurrences,
-        )
-
-    def _rule_quick_registration_and_cancellation(
-        self, definition, record, context, enterprise
-    ):
-        cancellation_time = record.cancellation_time or record.application_time
-        if not record.unified_social_credit_code:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少统一社会信用代码，无法关联表A制卡记录",
-                required_data=["统一社会信用代码"],
-                source="BUSINESS_DATABASE",
-            )
-        if not cancellation_time:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少注销卡时间",
-                required_data=["注销卡时间"],
-                source="BUSINESS_DATABASE",
-            )
-        candidates = [
-            item
-            for item in context.all_index.records
-            if item.business_type == BusinessType.NEW
-            and item.unified_social_credit_code == record.unified_social_credit_code
-            and item.application_time is not None
-            and item.application_time <= cancellation_time
-        ]
-        if not candidates:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "表A中未找到该统一社会信用代码对应的制卡记录",
-                required_data=["表A申请制卡时间"],
-                source="BUSINESS_DATABASE",
-            )
-        new_record = max(candidates, key=lambda item: item.application_time)
-        days = (cancellation_time - new_record.application_time).days
-        threshold = int(definition.threshold.get("cancellation_days", 180))
-        hit = 0 <= days <= threshold
-        trace = self._record_trace(
-            "NEW_TO_CANCELLATION",
-            {"days_between": days, "threshold_days": threshold},
-            record,
-            [new_record, record],
-            role="业务申请",
-        )
-        return self._result(
-            definition,
-            RuleStatus.HIT if hit else RuleStatus.NOT_HIT,
-            (
-                f"制卡后{days}天申请注销，短于或等于{threshold}天"
-                if hit
-                else f"制卡后{days}天申请注销，未达到短期注销条件"
-            ),
-            [
-                {
-                    "credit_code": record.unified_social_credit_code,
-                    "new_application_no": new_record.application_no,
-                    "new_application_time": new_record.application_time.isoformat(),
-                    "cancellation_time": cancellation_time.isoformat(),
-                    "days_between": days,
-                    "threshold_days": threshold,
-                }
-            ],
-            source="BUSINESS_DATABASE",
-            trace=[trace] if hit else [],
-        )
-
-    def _rule_company_cancellation_status(
-        self, definition, record, context, enterprise
-    ):
-        if not enterprise.available:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "企查查企业状态数据不可用",
-                required_data=["企查查企业工商状态"],
-                source="ENTERPRISE_API",
-            )
-        company_status = enterprise.company_status.strip()
-        if not company_status:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "企查查未返回企业工商状态",
-                required_data=["企业工商状态"],
-                source="ENTERPRISE_API",
-            )
-        is_cancelled = "注销" in company_status and "未注销" not in company_status
-        return self._result(
-            definition,
-            RuleStatus.NOT_HIT if is_cancelled else RuleStatus.HIT,
-            (
-                f"企查查企业状态为“{company_status}”，与公司注销相符"
-                if is_cancelled
-                else f"企查查企业状态为“{company_status}”，未核验到公司已注销"
-            ),
-            [{"company_status": company_status}],
-            source="ENTERPRISE_API",
-        )
-
-    def _rule_same_business_address(self, definition, record, context, enterprise):
-        index = self._history(definition, context)
-        if index is None:
-            return self._missing_time(definition)
-        normalized = address(record.company_address)
-        if not normalized:
-            return self._result(
-                definition, RuleStatus.NOT_EVALUATED, "缺少企业经营地址", required_data=["企业地址"]
-            )
-        records = index.records_by_business_address.get(normalized, [])
-        companies = {item.unified_social_credit_code or item.company_name for item in records}
-        threshold = int(definition.threshold.get("company_count", 2))
-        if len(companies) >= threshold:
-            trace = self._record_trace(
-                "BUSINESS_ADDRESS_REUSED",
-                {"address": normalized, "company_count": len(companies)},
-                record,
-                records,
-            )
-            return self._result(
-                definition,
-                RuleStatus.HIT,
-                f"同一经营地址关联{len(companies)}家企业",
-                [{"companies": sorted(companies), "address": normalized}],
-                trace=[trace],
-            )
-        return self._result(definition, RuleStatus.NOT_HIT, "未发现同一经营地址关联多家企业")
-
-    def _rule_new_company_short_term_application(
-        self, definition, record, context, enterprise
-    ):
-        established_at = record.established_at or enterprise.established_at
-        if not established_at:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少企业成立日期",
-                required_data=["企业成立日期"],
-                source="EXCEL_OR_ENTERPRISE_API",
-            )
-        if not record.application_time:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少申请时间",
-                required_data=["申请时间"],
-                source="EXCEL_OR_ENTERPRISE_API",
-            )
-        days = (record.application_time.date() - established_at.date()).days
-        threshold = int(definition.threshold.get("establishment_days", 10))
-        if days < 0:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "企业成立日期晚于申请日期",
-                evidence=[{"days_since_establishment": days}],
-                source="EXCEL_OR_ENTERPRISE_API",
-            )
-        return self._result(
-            definition,
-            RuleStatus.HIT if days <= threshold else RuleStatus.NOT_HIT,
-            f"企业成立后{days}天申请制卡" + ("，达到预警条件" if days <= threshold else "，未达到预警条件"),
-            [{"days_since_establishment": days, "threshold_days": threshold}],
-            source="EXCEL_OR_ENTERPRISE_API",
-        )
-
-    def _rule_business_mailing_address_mismatch(
-        self, definition, record, context, enterprise
-    ):
-        if not record.mailing_info.strip():
-            return self._result(definition, RuleStatus.NOT_HIT, "邮寄地址为空，按正常情形不触发本规则")
-        business = address(record.company_address)
-        mailing = self._mailing(record)
-        if not business:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "缺少企业经营地址",
-                required_data=["企业经营地址"],
-            )
-        if not mailing:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                "邮寄信息中未识别出有效地址",
-                required_data=["可识别的邮寄地址"],
-            )
-        if business != mailing:
-            same_region = region(record.company_address) == region(record.mailing_info)
-            level = RiskLevel.LOW if same_region else definition.priority
-            return self._result(
-                definition,
-                RuleStatus.HIT,
-                "经营地址与邮寄地址不一致",
-                [
-                    {
-                        "business_address": record.company_address,
-                        "mailing_info": record.mailing_info,
-                        "same_region": same_region,
-                    }
-                ],
-                risk_level=level,
-            )
-        return self._result(definition, RuleStatus.NOT_HIT, "经营地址与邮寄地址一致")
-
-    def _status_rule(self, definition, value: str, label: str) -> RuleResult:
-        state = failed_status(value)
-        if state is None:
-            return self._result(
-                definition,
-                RuleStatus.NOT_EVALUATED,
-                f"缺少{label}结果",
-                required_data=[label],
-                source="MATERIAL_CHECK",
-            )
-        return self._result(
-            definition,
-            RuleStatus.HIT if state else RuleStatus.NOT_HIT,
-            f"{label}{'未通过' if state else '通过'}",
-            [{"raw_status": value}],
-            source="MATERIAL_CHECK",
-        )
-
-    def _rule_government_check_failed(self, definition, record, context, enterprise):
-        return self._status_rule(definition, record.government_check_status, "政务平台核验")
-
-    def _rule_face_check_failed(self, definition, record, context, enterprise):
-        return self._status_rule(definition, record.face_check_status, "人脸识别核验")
-
-    def _rule_seal_check_failed(self, definition, record, context, enterprise):
-        return self._status_rule(definition, record.seal_check_status, "企业公章核验")
-
-    def _rule_signature_check_failed(self, definition, record, context, enterprise):
-        return self._status_rule(definition, record.signature_check_status, "字迹签名核验")
+                candidates=lookup.by_phone.get(phone(number),[])
+                values={identifier(p) for record in [r,*candidates] for _,p,num in people(record)
+                        if identifier(p) and phone(num)==phone(number)}
+                key='person_count'
+                if not identifier(pid): missing='缺少当前主体证件号'
+        elif executor in {'shared_address','exact_address','region_week'}:
+            if executor=='shared_address':
+                target=shared_address(r.company_address); candidates=lookup.by_shared.get(target,[])
+            elif executor=='exact_address':
+                target=exact_address(r.company_address); candidates=lookup.by_exact.get(target,[])
+            else:
+                target=address_region(r.company_address_region or r.company_address)
+                candidates=lookup.by_region.get(target,[])
+                if r.application_time:
+                    start=r.application_time-timedelta(days=int(d.threshold.get('days',7)))
+                    candidates=[h for h in candidates if h.application_time and start <= h.application_time <= r.application_time]
+                else: missing='缺少申请时间，无法核对近一周'
+            if not target: missing='缺少完整企业地址或可识别省市区'
+            if not r.unified_social_credit_code: missing='缺少当前企业统一社会信用代码'
+            values={h.unified_social_credit_code for h in [r,*candidates] if h.unified_social_credit_code}
+            key='company_count'
+        elif executor=='cross_roles':
+            if not identifier(pid) or not identifier(r.legal_person_id): missing='缺少操作员或法人证件号'
+            elif not r.unified_social_credit_code:missing='缺少当前企业统一社会信用代码，无法核对跨企业关系'
+            else:
+                candidates=[h for h in lookup.by_person.get(('LEGAL',identifier(pid)),[])
+                    if h.unified_social_credit_code and h.unified_social_credit_code != r.unified_social_credit_code
+                    and any(identifier(op.person_id)==identifier(r.legal_person_id) for op in operators_for(h))]
+                values={h.unified_social_credit_code for h in candidates};key='company_count'
+        else: missing='该规则待实现'
+        if missing: return finding(RuleStatus.NOT_EVALUATED,missing)
+        # Current snapshot participates in counts once, but is never a related row.
+        unique={h.application_no:h for h in candidates if h.application_no != r.application_no}
+        count=len(values)
+        hit=count >= threshold
+        summary=f'{label}：{d.name}，去重计数{count}，命中阈值≥{threshold}'
+        evidence={'count':count,key:count,'threshold':threshold,'values':sorted(values),
+                  'related_count':len(unique),'related_applications':[evidence_record(h) for h in unique.values()]}
+        return finding(RuleStatus.HIT if hit else RuleStatus.NOT_HIT,summary,[evidence])

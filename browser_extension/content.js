@@ -9,7 +9,7 @@
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
 
-  const businessTypeText = (value) => value === "CANCEL" ? "注销" : "新办";
+  const businessTypeText = (value) => ({NEW:'新办',REPLACE:'补办',CANCEL:'注销',CHANGE:'变更'})[value] || value;
   const statusText = (value) => ({
     HIT: "未通过",
     NOT_APPLICABLE: "不适用",
@@ -20,7 +20,7 @@
   const isAttentionStatus = (item) => item.status !== "NOT_HIT" && item.status !== "NOT_APPLICABLE";
   const riskText = (value) => ({
     HIGH: "高风险",
-    MEDIUM_HIGH: "较高风险",
+    MEDIUM_HIGH: "中风险",
     LOW: "低风险提醒",
     NONE: "无明显风险",
     UNKNOWN: "未核验",
@@ -30,6 +30,8 @@
     return text.length >= 7 ? `${text.slice(0, 3)}****${text.slice(-4)}` : text;
   };
   const renderTrace = (trace) => {
+    if (trace.blacklist_matches) return `<details class="card-audit-trace"><summary>命中名单 ${trace.blacklist_matches.length} 条</summary>${trace.blacklist_matches.map(r => `<p><b>${escapeHtml(r.subject)}</b> · ${escapeHtml(r.reason || '未填写原因')}</p>`).join('')}</details>`;
+    if (trace.related_applications) return `<details class="card-audit-trace"><summary>关联业务记录 ${trace.related_count} 张 · 去重计数 ${trace.count} · 不含本申请单</summary><div class="card-audit-trace-list">${trace.related_applications.map(r => `<article><strong>${escapeHtml(r.application_no)} · ${escapeHtml(r.company_name)}</strong><small>${escapeHtml(r.unified_social_credit_code)} · ${escapeHtml(r.application_status)}</small><p>${escapeHtml(r.company_address)}</p><p>经办人：${escapeHtml(r.agent_name)} ${escapeHtml(r.agent_id)} ${escapeHtml(r.agent_phone)}</p><p>法人：${escapeHtml(r.legal_person_name)} ${escapeHtml(r.legal_person_id)} ${escapeHtml(r.legal_person_phone)}</p><p>操作员：${(r.operators || []).map(o => `${escapeHtml(o.name)} ${escapeHtml(o.person_id)} ${escapeHtml(o.phone)}`).join('；')}</p></article>`).join('')}</div></details>`;
     const related = trace?.related_subjects || [];
     const phone = trace?.trigger?.phone || "";
     const applications = new Set(related.map((item) => item.application_no).filter(Boolean)).size;
@@ -51,6 +53,8 @@
       <div class="card-audit-types" role="group" aria-label="选择业务类型">
         <button class="active" type="button" data-card-audit-type="NEW" aria-pressed="true">新办业务</button>
         <button type="button" data-card-audit-type="CANCEL" aria-pressed="false">注销业务</button>
+        <button type="button" data-card-audit-type="REPLACE" aria-pressed="false">补办业务</button>
+        <button type="button" data-card-audit-type="CHANGE" aria-pressed="false">变更业务</button>
       </div>
       <div class="card-audit-messages" role="log" aria-live="polite">
         <article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用本机审核服务，只返回未通过、未核验或异常规则。</div></article>
@@ -196,12 +200,13 @@
     const attentionRules = stageRules.filter(isAttentionStatus);
     const rules = attentionRules.length
       ? `<div class="card-audit-rule-list">${attentionRules.map((item) => `
-          <section><header><b>${escapeHtml(item.rule_id)} · ${escapeHtml(item.subject_role ? `${item.rule_name}（${item.subject_role}）` : item.rule_name)}</b><em class="status-${escapeHtml(item.status)}">${escapeHtml(statusText(item.status))}</em></header><p>${escapeHtml(item.summary)}</p>${(item.trace || []).map(renderTrace).join("")}</section>`).join("")}</div>`
+          <section><header><b>${escapeHtml(item.rule_id)} · ${escapeHtml(item.subject_role ? `${item.rule_name}（${item.subject_role}）` : item.rule_name)}</b><em class="status-${escapeHtml(item.status)}">${escapeHtml(statusText(item.status))}</em></header><p>${escapeHtml(item.summary)}</p>${(item.evidence || []).map(renderTrace).join("")}</section>`).join("")}</div>`
       : `<div class="card-audit-stage-pass">${stage.applicable === false ? escapeHtml(stage.applicability_reason || "本阶段不适用。") : stageRules.length ? `本阶段 ${stageRules.length} 项规则均已通过。` : "本阶段暂无适用规则。"}</div>`;
     return `
       <section class="card-audit-stage">
         <div class="card-audit-stage-head"><b>${escapeHtml(stage.stage_name)}</b><em class="risk-${stage.applicable === false ? "UNKNOWN" : escapeHtml(stage.risk_level)}">${escapeHtml(stage.applicable === false ? "不适用" : riskText(stage.risk_level))}</em></div>
         <p class="card-audit-stage-opinion">${escapeHtml(stage.opinion)}</p>
+        ${(stage.operator_results || []).map(o => `<div class="card-audit-stage-pass"><strong>操作员${o.sequence} · ${escapeHtml(o.name)} · ${riskText(o.risk_level)}</strong><p>${escapeHtml(o.opinion)}</p></div>`).join('')}
         ${rules}
       </section>`;
   }
