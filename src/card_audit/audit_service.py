@@ -32,11 +32,25 @@ class AuditService:
     def invalidate_index(self):
         with self._index_lock:self._indexes.clear()
 
-    def audit_single(self,request,job_id=''):
-        record=self.data_source.get_application(request.application_no,request.business_type)
+    def audit_single(self,request,job_id='',policy=None):
+        policy=policy or self.rule_engine.policy_snapshot()
+        policy_id=self.store.save_policy(policy)
+        context={}
+        if hasattr(self.data_source,'read_snapshot'):
+            from card_audit.normalization import identifier
+            records,state=self.data_source.read_snapshot()
+            record=next((r for r in records if r.business_type==request.business_type and r.application_no==identifier(request.application_no)),None)
+            if record is None:raise KeyError(f'申请单不存在：{request.application_no}')
+            index=AssociationIndex.build([r for r in records if r.business_type==request.business_type])
+            context=state.get('sync_context',{})
+        else:
+            record=self.data_source.get_application(request.application_no,request.business_type)
+            index=self._association_index(request.business_type)
         # Current rules require internal evidence only; unused enterprise calls are avoided.
         enterprise=EnterpriseCheck(provider='not_required',message='当前新办规则使用系统历史数据')
-        rules=self.rule_engine.run(record,self._association_index(request.business_type),enterprise)
+        rules=self.rule_engine.run(record,index,enterprise,policy)
+        from card_audit.data_sync.quality import quality_rules
+        rules.extend(quality_rules(record,context))
         if request.include_llm_summary:
             for rule in rules:
                 if len(rule.stage_findings)>1:
@@ -69,10 +83,11 @@ class AuditService:
             operator_list_completeness=record.operator_list_completeness,operators=record.operators,
             risk_level=risk,rule_results=rules,enterprise_check=enterprise,summary=summary,stage_results=stages,
             audit_scope='full_new_application' if record.business_type==BusinessType.NEW else 'pending_business_rules',
-            created_at=datetime.now(UTC),rule_set_version=rules[0].rule_version if rules else self.rule_engine.rule_set.version,
-            origin='BATCH' if job_id else 'SINGLE',job_id=job_id,application_snapshot=record.model_dump(mode='json'))
+            created_at=datetime.now(UTC),rule_set_version=policy['rule_set']['version'],policy_snapshot_id=policy_id,
+            origin='BATCH' if job_id else 'SINGLE',job_id=job_id,application_snapshot=record.model_dump(mode='json'),
+            reference_version=context.get('reference_version',''),sync_context=context)
         self.store.save_audit(result)
-        return result
+        return self.store.get_audit(result.audit_id)
 
     @staticmethod
     def _risk_level(results):
@@ -144,7 +159,7 @@ class AuditService:
         now=datetime.now(UTC)
         job=BatchJob(job_id=str(uuid.uuid4()),status='PENDING',total=len(request.application_nos),business_type=request.business_type,
             created_at=now,updated_at=now,application_nos=request.application_nos,
-            filters=request.model_dump(mode='json',exclude={'application_nos'}))
+            filters=request.model_dump(mode='json',exclude={'application_nos'}),policy_snapshot=self.rule_engine.policy_snapshot())
         self.store.save_batch(job);return job
 
     def run_batch(self,job_id,request):
@@ -153,13 +168,13 @@ class AuditService:
         job.status='RUNNING';job.updated_at=datetime.now(UTC);self.store.save_batch(job)
         def run(number):
             return self.audit_single(SingleAuditRequest(application_no=number,business_type=request.business_type,
-                include_enterprise_check=request.include_enterprise_check,include_llm_summary=request.include_llm_summary),job_id)
+                include_enterprise_check=request.include_enterprise_check,include_llm_summary=request.include_llm_summary),job_id,job.policy_snapshot or None)
         with ThreadPoolExecutor(max_workers=self.batch_max_workers) as executor:
             futures={executor.submit(run,n):n for n in request.application_nos}
             for future in as_completed(futures):
                 try:
                     result=future.result();job.audit_ids.append(result.audit_id)
-                    job.high_risk+=int(result.risk_level==RiskLevel.HIGH)
+                    job.high_risk+=int(result.computed_risk_level==RiskLevel.HIGH)
                 except Exception as exc:
                     job.failed+=1;job.errors.append({'application_no':futures[future],'error':f'{type(exc).__name__}: {exc}'})
                 job.completed+=1;job.updated_at=datetime.now(UTC);self.store.save_batch(job)

@@ -12,6 +12,11 @@ from card_audit.models import (
     SingleAuditRequest,
 )
 from card_audit.review_state import history_freshness
+from pydantic import Field
+
+
+class BulkReviewRequest(HumanDecisionRequest):
+    audit_ids: list[str] = Field(min_length=1,max_length=200)
 
 
 router = APIRouter(prefix="/api")
@@ -35,6 +40,8 @@ def health(request: Request):
         "version": request.app.version,
         "data_source": info,
         "data_sources": data_source.infos(),
+        "sync_available": request.app.state.sync_manager is not None,
+        "live_sync": bool(request.app.state.sync_manager and request.app.state.sync_manager.store.live_enabled()),
     }
 
 
@@ -111,7 +118,11 @@ def audit_single(payload: SingleAuditRequest, request: Request):
 @router.get("/audits")
 def recent_audits(request: Request, limit: int = Query(default=50, ge=1, le=500)):
     _, _, store = _services(request)
-    return {"items": store.recent_audits(limit)}
+    from card_audit.management_api import _freshness_resolver
+    items=store.recent_audits(limit)
+    resolve=_freshness_resolver(request)
+    for audit in items:resolve(audit)
+    return {"items": items}
 
 
 @router.get("/audits/history/search")
@@ -131,6 +142,7 @@ def search_audit_history(
     _, _, store = _services(request)
     if date_from and date_to and date_from>date_to:
         raise HTTPException(422,'开始日期不能晚于结束日期')
+    from card_audit.management_api import _freshness_resolver
     items, total = store.search_audits(
         query=query,
         risk_level=risk_level,
@@ -142,10 +154,8 @@ def search_audit_history(
         latest_only=latest_only,
         business_type=business_type,
         origin=origin,
+        freshness_resolver=_freshness_resolver(request),
     )
-    for item in items:
-        result=store.get_audit(item['audit_id'])
-        item['review_state']=history_freshness(request.app.state.data_source,item['application_no'],BusinessType(item['business_type']),result)
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 
@@ -158,6 +168,9 @@ def audit_versions(
 ):
     _, _, store = _services(request)
     items = store.list_audit_versions(application_no, business_type,origin)
+    from card_audit.management_api import _freshness_resolver
+    resolve=_freshness_resolver(request)
+    for audit in items:resolve(audit)
     return {"items": items, "total": len(items)}
 
 
@@ -167,10 +180,12 @@ def get_audit(audit_id: str, request: Request):
     result = store.get_audit(audit_id)
     if not result:
         raise HTTPException(status_code=404, detail="审核结果不存在")
+    from card_audit.management_api import _freshness_resolver
+    review_state=_freshness_resolver(request)(result)
     return {
         "result": result,
         "decisions": store.get_decisions(audit_id),
-        "review_state": history_freshness(request.app.state.data_source,result.application_no,result.business_type,result),
+        "review_state": review_state,
     }
 
 
@@ -179,7 +194,7 @@ def save_decision(audit_id: str, payload: HumanDecisionRequest, request: Request
     _, _, store = _services(request)
     if not store.get_audit(audit_id):
         raise HTTPException(status_code=404, detail="审核结果不存在")
-    allowed = {"无异常", "进一步核查", "退回补充材料"}
+    allowed = {"无异常", "进一步核查", "退回补充材料", "低风险", "中风险", "高风险", "撤销人工结论"}
     if payload.decision not in allowed:
         raise HTTPException(
             status_code=422, detail=f"人工结论必须为：{'、'.join(sorted(allowed))}"
@@ -187,6 +202,16 @@ def save_decision(audit_id: str, payload: HumanDecisionRequest, request: Request
     return store.save_decision(
         audit_id, payload.decision, payload.comment, payload.reviewer
     )
+
+
+@router.post('/reviews/bulk')
+def bulk_review(payload:BulkReviewRequest,request:Request):
+    if payload.decision not in {'无异常','低风险','中风险','高风险','撤销人工结论'}:
+        raise HTTPException(422,'请选择明确的人工风险认定或撤销人工结论')
+    try:
+        decisions=request.app.state.store.save_decisions(payload.audit_ids,payload.decision,payload.comment,payload.reviewer)
+    except KeyError as exc:raise HTTPException(404,str(exc)) from exc
+    return {'updated':len(decisions),'items':decisions}
 
 
 @router.post("/audits/batch", status_code=202)
@@ -214,9 +239,9 @@ def create_batch(
 
 
 @router.get("/audit-jobs")
-def list_batch_jobs(request: Request, limit: int = Query(default=20, ge=1, le=100)):
+def list_batch_jobs(request: Request, limit: int = Query(default=20, ge=1, le=100), page: int = Query(default=1, ge=1)):
     _, _, store = _services(request)
-    return {"items": store.list_batches(limit)}
+    return {"items": store.list_batches(limit, (page-1)*limit), "total": store.count_batches(), "page": page, "page_size": limit}
 
 
 @router.get("/audit-jobs/{job_id}")
@@ -226,6 +251,10 @@ def get_batch_job(job_id: str, request: Request,include_audits:bool=True):
     if not job:
         raise HTTPException(status_code=404, detail="批量任务不存在")
     audits = [store.get_audit(audit_id) for audit_id in job.audit_ids] if include_audits else []
+    from card_audit.management_api import _freshness_resolver
+    resolve=_freshness_resolver(request) if audits else None
+    for audit in audits:
+        if audit:resolve(audit)
     return {"job": job, "audits": [item for item in audits if item]}
 
 

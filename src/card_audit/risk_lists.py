@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+import json
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -28,6 +29,8 @@ class RiskListStore:
                     id TEXT PRIMARY KEY,kind TEXT NOT NULL,row_count INTEGER NOT NULL,created_at TEXT NOT NULL);
             ''')
             c.executemany('INSERT OR IGNORE INTO risk_list_settings VALUES (?,1)',[(k,) for k in sorted(KINDS)])
+            if 'threshold_json' not in {r['name'] for r in c.execute('PRAGMA table_info(rule_overrides)')}:
+                c.execute('ALTER TABLE rule_overrides ADD COLUMN threshold_json TEXT')
 
     @contextmanager
     def _connect(self):
@@ -140,7 +143,16 @@ class RiskListStore:
         with self._connect() as c:
             return {r['rule_id']:dict(r) for r in c.execute('SELECT * FROM rule_overrides')}
 
-    def save_rule(self,rule_id,enabled,priority):
+    def policy_inputs(self):
         with self._connect() as c:
-            c.execute('INSERT OR REPLACE INTO rule_overrides VALUES (?,?,?,?)',
-                      (rule_id,int(enabled),str(priority),datetime.now(UTC).isoformat()))
+            c.execute('BEGIN')
+            overrides={r['rule_id']:dict(r) for r in c.execute('SELECT * FROM rule_overrides')}
+            settings={r['kind']:bool(r['enabled']) for r in c.execute('SELECT * FROM risk_list_settings')}
+            entries=[dict(r) for r in c.execute('SELECT * FROM risk_entries ORDER BY kind,match_key')
+                     if r['enabled'] and settings.get(r['kind'])]
+        return overrides, entries
+
+    def save_rule(self,rule_id,enabled,priority,threshold=None):
+        with self._connect() as c:
+            c.execute('INSERT OR REPLACE INTO rule_overrides (rule_id,enabled,priority,updated_at,threshold_json) VALUES (?,?,?,?,?)',
+                      (rule_id,int(enabled),str(priority),datetime.now(UTC).isoformat(),json.dumps(threshold) if threshold else None))

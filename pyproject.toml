@@ -11,10 +11,15 @@ dependencies = [
     "pydantic-settings>=2.10,<3",
     "python-multipart>=0.0.20,<1",
     "reportlab>=4.4,<5",
+    "tzdata>=2025.2",
     "uvicorn[standard]>=0.35,<1",
 ]
 
 [project.optional-dependencies]
+spider = [
+    "selenium>=4.28,<5",
+    "pandas>=2.2,<4",
+]
 dev = [
     "pytest>=8.4,<9",
     "pytest-cov>=6.2,<7",

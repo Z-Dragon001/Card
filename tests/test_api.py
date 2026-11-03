@@ -85,15 +85,15 @@ def test_full_new_audit_populates_three_real_stages(workbook_path, tmp_path):
         assert result["audit_scope"] == "full_new_application"
         assert len(result["rule_results"]) == 19
         by_rule = {item["rule_id"]: item for item in result["rule_results"]}
-        assert by_rule["N-O01"]["status"] == "HIT"
+        assert by_rule["N-O01"]["status"] == "NOT_HIT"
         assert by_rule["N-O01"]["evidence"][0]["count"] == 2
-        assert {r["application_no"] for r in by_rule["N-O01"]["evidence"][0]["related_applications"]} == {"A001"}
+        assert {r["application_no"] for r in by_rule["N-O01"]["evidence"][0]["related_applications"]} == {"A002","A001"}
         by_stage = {item["stage"]: item for item in result["stage_results"]}
-        assert "N-O01" in by_stage["OPERATOR"]["hit_rule_ids"]
+        assert "N-O06" in by_stage["OPERATOR"]["hit_rule_ids"]
         assert all(item["rule_id"].startswith(("B-A","N-A")) for item in by_stage["AGENT"]["rule_results"])
         assert all(item["rule_id"].startswith(("B-C","N-C")) for item in by_stage["COMPANY"]["rule_results"])
         assert by_stage["OPERATOR"]["operator_results"][0]["sequence"] == 1
-        assert result["risk_level"] == "HIGH"
+        assert result["risk_level"] == "LOW"
 
 
 def test_cancel_audit_runs_cancel_specific_rules(workbook_path, tmp_path):
@@ -158,8 +158,8 @@ def test_model_analysis_runs_once_per_rule_before_summary(workbook_path, tmp_pat
 
     assert response.status_code == 200
     assert events == ["B-A01","N-A01","N-A02","N-A03",
-        "B-C01","B-C02","B-C03","N-C01","N-C02","N-C03","N-C04","N-C05","N-C06",
-        "B-O01","N-O01","N-O02","N-O03","N-O04","N-O05","SUMMARY"]
+        "B-C01","B-C02","B-C03","N-C01","N-C02","N-C04","N-C05","N-C06","N-C07",
+        "B-O01","N-O01","N-O04","N-O05","N-O06","N-O07","SUMMARY"]
 
 
 def test_human_decision_is_audited(workbook_path, tmp_path):

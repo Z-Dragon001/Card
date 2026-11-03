@@ -82,37 +82,60 @@ document={querySelector:()=>testVersionTarget};
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend query checks')
-def test_batch_result_filters_and_export_do_not_change_the_left_history_scope():
+def test_batch_job_selection_scopes_results_and_export_without_hiding_other_batches():
     script = r'''
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const context=vm.createContext({URLSearchParams});
 vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
 vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
 vm.runInContext(`
-var testElements=new Map(),requestedUrls=[];
+var testElements=new Map(),requestedUrls=[],jobButtonClick;
+var jobButton={dataset:{jobId:'job-1'},addEventListener:(name,handler)=>{if(name==='click')jobButtonClick=handler}};
 document={querySelector:selector=>{
     if(!testElements.has(selector))testElements.set(selector,{value:'',innerHTML:'',textContent:'',disabled:false,
-        setAttribute(){},removeAttribute(){}});
+        classList:{toggle(){}},setAttribute(){},removeAttribute(){},reset(){}});
     return testElements.get(selector);
-},querySelectorAll:()=>[]};
+},querySelectorAll:selector=>selector==='[data-job-id]'?[jobButton]:[]};
 window={location:{href:''}};
-api=async url=>{requestedUrls.push(url);return {items:[],total:0};};
+api=async url=>{requestedUrls.push(url);return url.startsWith('/api/audit-jobs')
+    ? {items:[{job_id:'job-1',business_type:'NEW',total:3,completed:3,failed:0,high_risk:1,
+        status:'COMPLETED',created_at:'2026-09-01T00:00:00Z',filters:{},errors:[]}],total:41,page:1}
+    : {items:[],total:0};};
 toast=message=>{throw new Error(message);};
-$('#batchHistoryQuery').value='左侧公司';
+`,context);
+(async()=>{
+    await vm.runInContext('loadJobs()',context);
+    const jobParams=new URL(vm.runInContext('requestedUrls.at(-1)',context),'http://localhost').searchParams;
+    assert.equal(jobParams.get('page'),'1','The left batch list supports paging');
+    assert.equal(jobParams.get('limit'),'20');
+    assert.ok(vm.runInContext("$('#batchJobCount').textContent.includes('41')",context),'Count shows all batches, not just this page');
+    assert.ok(vm.runInContext("$('#batchJobs').innerHTML.includes('job-1')",context));
+    for(const status of ['COMPLETED','COMPLETED_WITH_ERRORS','INTERRUPTED']){
+        vm.runInContext(`state.jobs[0].status='${status}';renderBatchJobs()`,context);
+        assert.ok(!vm.runInContext("$('#batchJobs').innerHTML.includes('role=\"progressbar\"')",context),`${status} hides progress`);
+        assert.ok(vm.runInContext("$('#batchJobs').innerHTML.includes('3 / 3 已完成')",context),'Completion count remains visible');
+    }
+    for(const status of ['PENDING','RUNNING']){
+        vm.runInContext(`state.jobs[0].status='${status}';renderBatchJobs()`,context);
+        assert.ok(vm.runInContext("$('#batchJobs').innerHTML.includes('role=\"progressbar\"')",context),`${status} shows progress`);
+    }
+    vm.runInContext("state.jobs[0].status='COMPLETED';renderBatchJobs()",context);
+    vm.runInContext(`$('#batchResultQuery').value='旧筛选';$('#batchHistoryRisk').value='HIGH';
+        $('#batchResultFilters').reset=()=>{$('#batchResultQuery').value='';$('#batchHistoryRisk').value='';};`,context);
+    await vm.runInContext('jobButtonClick()',context);
+    assert.ok(vm.runInContext("$('#batchJobs').innerHTML.includes('selected')",context));
+    const selected=new URL(vm.runInContext('requestedUrls.at(-1)',context),'http://localhost').searchParams;
+    assert.equal(selected.get('job_id'),'job-1','Clicking a batch restricts the right-hand results');
+    assert.equal(selected.get('query'),null,'Switching batches clears prior result filters');
+    assert.equal(selected.get('risk_level'),null);
+    vm.runInContext(`
 $('#batchResultQuery').value='右侧申请';
 $('#riskBusinessType').value='NEW';
 $('#riskApplicationStatus').value='已处理';
 $('#riskDateFrom').value='2026-09-01';$('#riskDateTo').value='2026-09-30';
 $('#batchReviewedFrom').value='2026-10-01';$('#batchReviewedTo').value='2026-10-28';
-$('#batchHistoryRisk').value='HIGH';batchHistoryJob='job-1';
+$('#batchHistoryRisk').value='HIGH';
 `,context);
-(async()=>{
-    await vm.runInContext('loadBatchHistory()',context);
-    const left=new URL(vm.runInContext('requestedUrls.at(-1)',context),'http://localhost').searchParams;
-    assert.equal(left.get('query'),'左侧公司');
-    assert.equal(left.get('risk_level'),null,'Right risk selection must not hide left history');
-    assert.equal(left.get('job_id'),null,'Right batch selection must not restrict left history');
-    assert.equal(left.get('business_type'),null);
     await vm.runInContext('loadBatchResults()',context);
     const right=new URL(vm.runInContext('requestedUrls.at(-1)',context),'http://localhost').searchParams;
     for(const [key,value] of Object.entries({query:'右侧申请',business_type:'NEW',application_status:'已处理',
@@ -127,7 +150,189 @@ $('#batchHistoryRisk').value='HIGH';batchHistoryJob='job-1';
     await vm.runInContext('loadBatchResults()',context);
     const riskOnly=new URL(vm.runInContext('requestedUrls.at(-1)',context),'http://localhost').searchParams;
     assert.equal(riskOnly.get('risk_only'),'true');assert.equal(riskOnly.get('risk_level'),null);
+    assert.ok(vm.runInContext("$('#batchJobs').innerHTML.includes('job-1')",context),'Right-side filters do not hide the batch list');
 })().catch(error=>{process.stderr.write(error.stack);process.exitCode=1;});
 '''
     result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_tiered_and_human_outcome_rendering():
+    result=subprocess.run([shutil.which('node'),'tests/frontend_outcomes.cjs'],cwd=ROOT,capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_batch_result_shows_saved_hit_rule_names_and_effective_risk():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const html=vm.runInContext(`batchResultRowHtml({audit_id:'a1',application_no:'G123',company_name:'测试企业',
+    business_type:'NEW',application_time:'2026-09-01T10:00:00',created_at:'2026-11-02T10:00:00',
+    origin_sequence:2,audit_count:5,risk_level:'MEDIUM_HIGH',verification_status:'COMPLETE',
+    stage_results:[{rule_results:[{rule_id:'N-A01',rule_name:'经办人·一人多号',status:'HIT'},
+        {rule_id:'N-A02',rule_name:'经办人·一号多人',status:'NOT_HIT'}]},
+        {rule_results:[{rule_id:'N-O01',rule_name:'操作员·一人多企',status:'HIT'},
+        {rule_id:'N-O01',rule_name:'操作员·一人多企',status:'HIT'}]}]})`,context);
+const meta=html.match(/<div class="history-result-meta">([\s\S]*?)<\/div>/)[1];
+for(const part of ['G123','申请','审核','5 次']) assert.ok(meta.includes(part),part);
+assert.ok(html.includes('经办人·一人多号') && html.includes('操作员·一人多企'));
+assert.ok(!html.includes('经办人·一号多人'),'Non-hit rules must not appear as hits');
+assert.equal((html.match(/操作员·一人多企/g)||[]).length,1,'Repeated operator findings are deduplicated');
+assert.match(html,/审核意见[\s\S]*中风险/);
+const reviewed=vm.runInContext(`batchResultRowHtml({audit_id:'a2',application_no:'G456',risk_level:'NONE',
+    human_review:{active:true},verification_status:'COMPLETE',stage_results:[{stage:'OPERATOR',rule_results:[],
+    operator_results:[{rule_results:[{rule_id:'N-O04',rule_name:'操作员·一人多号',status:'HIT'}]}]}]})`,context);
+assert.ok(reviewed.includes('操作员·一人多号') && reviewed.includes('已人工复核'));
+assert.match(reviewed,/审核意见[\s\S]*无明显风险/,'Manual decision determines displayed risk');
+const old=vm.runInContext(`batchResultRowHtml({audit_id:'old',application_no:'G0',risk_level:'UNKNOWN',
+    verification_status:'HISTORY_UNKNOWN',stage_results:[]})`,context);
+assert.ok(old.includes('历史记录未提供规则明细'),'Missing historical data is not called clear');
+'''
+    result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
+                          capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_rule_cards_share_one_compact_parameter_row_without_explanatory_copy():
+    """Fixed and tiered rules must scan as one compact family of cards."""
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const fixed=vm.runInContext(`renderRuleCard({id:'B-A01',name:'经办人·黑名单用户',description:'经办人黑名单用户',
+    enabled:true,implemented:true,fixed_risk:true,threshold:null})`,context);
+const company=vm.runInContext(`renderRuleCard({id:'B-C02',name:'企业·黑名单公司',description:'企业黑名单公司',
+    enabled:true,implemented:true,fixed_risk:true,threshold:null})`,context);
+const area=vm.runInContext(`renderRuleCard({id:'B-C03',name:'企业地址·黑名单地区',description:'企业地址黑名单地区',
+    enabled:true,implemented:true,fixed_risk:true,threshold:null})`,context);
+const tiered=vm.runInContext(`renderRuleCard({id:'N-A01',name:'经办人·一人多号',description:'计数包含当前申请单',
+    enabled:true,implemented:true,fixed_risk:false,threshold:{low:3,medium:5,high:10}})`,context);
+for(const html of [fixed,tiered]){
+    assert.ok(html.includes('rule-card-body'),'Every rule uses the same content body');
+    assert.ok(html.includes('rule-parameter-row'),'Every rule uses the same parameter row');
+    assert.ok(html.includes('rule-card-actions'),'Every rule uses the same aligned footer');
+}
+assert.ok(fixed.includes('该用户在黑名单中。') && fixed.includes('高风险'));
+assert.ok(company.includes('该企业在黑名单中。'));
+assert.ok(area.includes('该地区在黑名单中。'));
+assert.doesNotMatch(fixed,/有效名单命中|判定为/);
+assert.equal((tiered.match(/data-threshold-key=/g)||[]).length,3,'Tiered rules expose three inline values');
+assert.ok(tiered.includes('保存'));
+assert.doesNotMatch(tiered,/分级阈值|达到数量即进入对应风险档位|低、中、高三个阈值须依次增大/);
+'''
+    result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
+                          capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_manual_risk_selector_is_at_the_result_heading_and_rule_change_is_not_a_review_prompt():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const html=vm.runInContext(`auditContentHtml({business_type:'NEW',origin:'BATCH',risk_level:'HIGH',
+    rule_results:[],stage_results:[],summary:{risk_summary:'风险提示',generated_by:'rules'}},[],true,'batch')`,context);
+assert.match(html,/<select id="batchDecisionSelect"/);
+assert.ok(html.indexOf('batchDecisionSelect') < html.indexOf('综合辅助意见'));
+assert.ok(html.indexOf('batchSaveDecision') > html.indexOf('综合辅助意见'),'Manual details belong after the result');
+assert.match(html,/<label class="risk-indicator risk-HIGH risk-selector"/);
+assert.doesNotMatch(html,/人工复核风险<select/);
+assert.ok(html.includes('value="无异常">无明显风险</option>'));
+assert.equal(vm.runInContext("reviewStateNotice({status:'RULES_CHANGED',needs_reaudit:true,message:'规则或阈值已更新'})",context),'');
+const reviewed=vm.runInContext(`auditContentHtml({business_type:'NEW',origin:'SINGLE',risk_level:'NONE',computed_risk_level:'HIGH',
+    human_review:{active:true,decision:'无异常',reviewer:'审核员',created_at:'2026-11-02T10:00:00Z'},
+    rule_results:[],stage_results:[],summary:{risk_summary:'人工审核',generated_by:'rules'}},[],true)`,context);
+assert.match(reviewed,/<section class="overall-opinion human-reviewed-opinion">/);
+assert.ok(reviewed.includes('已人工复核') && reviewed.includes('审核员') && reviewed.includes('2026/11/2'));
+assert.doesNotMatch(reviewed,/human-review-banner/,'Manual review and overall opinion are shown together');
+assert.ok(reviewed.indexOf('human-reviewed-opinion') < reviewed.indexOf('saveDecision'),'Human review summary remains near the decision form');
+vm.runInContext(`
+var testClasses=new Set(['risk-HIGH']), testText={textContent:'高风险'}, changed;
+var testBadge={classList:{remove:(...items)=>items.forEach(x=>testClasses.delete(x)),add:(...items)=>items.forEach(x=>testClasses.add(x))},
+    querySelector:()=>testText};
+var testSelect={value:'无异常',dataset:{revokeRisk:'HIGH'},selectedOptions:[{textContent:'无明显风险'}],
+    closest:()=>testBadge,addEventListener:(name,handler)=>{changed=handler}};
+document={querySelector:()=>testSelect};
+bindRiskSelector('#batchDecisionSelect');changed();
+`,context);
+assert.equal(vm.runInContext('testText.textContent',context),'无明显风险');
+assert.ok(vm.runInContext("testClasses.has('risk-NONE') && testClasses.has('is-pending') && !testClasses.has('risk-HIGH')",context));
+'''
+    result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
+                          capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_industry_demo_chart_is_labeled_and_displays_industry_card_counts():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/charts.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const html=vm.runInContext('industryDemoHtml(industryExampleData)',context);
+assert.match(html,/模拟/);
+assert.match(html,/林业/);
+assert.match(html,/畜牧业/);
+assert.match(html,/86\s*张/);
+assert.match(html.replace(/<[^>]*>/g,''),/340\s*张/);
+assert.match(html,/25\.3%/);
+const empty=vm.runInContext('industryDemoHtml([])',context);
+assert.match(empty,/暂无/);
+assert.doesNotMatch(empty,/NaN|Infinity/);
+const escaped=vm.runInContext(`industryDemoHtml([{name:'<script>',cards:1}])`,context);
+assert.doesNotMatch(escaped,/<script>/);
+'''
+    result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
+                          capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_trend_industry_tab_shows_demo_without_fetch_and_restores_filters():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const page=fs.readFileSync('src/card_audit/static/index.html','utf8');
+assert.match(page,/data-trend-mode="industry"/,'Industry is a trend tab');
+assert.doesNotMatch(page,/id="industryAnalysisChart"/,'No separate industry panel remains');
+const context=vm.createContext({URLSearchParams});
+vm.runInContext(fs.readFileSync('src/card_audit/static/charts.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+vm.runInContext(`
+var calls=0, elements={}, tabs=['time','region','industry'].map(mode=>({dataset:{trendMode:mode},
+  classList:{active:mode==='time',toggle(name,active){this.active=active}},
+  addEventListener(name,fn){this.click=fn}}));
+for (const id of ['statsBusinessType','statsDateFrom','statsDateTo','refreshStats','generateStatsSummary','trendFilters','trendSubtitle','businessTrendChart'])
+  elements['#'+id]={value:'',hidden:false,innerHTML:'',addEventListener(){}};
+document={querySelector:s=>elements[s],querySelectorAll:s=>s==='[data-trend-mode]'?tabs:[]};
+api=()=>{calls++;return new Promise(()=>{})};
+bindChartsEvents();tabs[2].click();
+`,context);
+assert.equal(vm.runInContext('calls',context),0,'Demo is available without a backend request');
+assert.equal(vm.runInContext("elements['#trendFilters'].hidden",context),true);
+assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/林业/);
+assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/模拟数据/);
+assert.equal(vm.runInContext('tabs[2].classList.active',context),true);
+for (const id of ['statsKpis','businessMixChart','statsReviewCoverage','downloadStatsPdf'])
+  vm.runInContext(`elements['#${id}']={innerHTML:'',classList:{add(){}}}`,context);
+vm.runInContext(`api=async()=>({overview:[],composition:[],trend:[],totals:{applications:0,success:0},
+  review_coverage:{audited:0,applications:0,unaudited:0,unverified:0},filters:{date_from:'',date_to:''}})`,context);
+(async()=>{
+await vm.runInContext('renderBusinessStats()',context);
+assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/林业/,'Refreshing analytics preserves the selected industry view');
+vm.runInContext('tabs[0].click()',context);
+assert.equal(vm.runInContext("elements['#trendFilters'].hidden",context),false);
+assert.equal(vm.runInContext('tabs[0].classList.active',context),true);
+})().catch(error=>{console.error(error);process.exitCode=1});
+'''
+    result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
+                          capture_output=True,text=True,encoding='utf-8')
     assert result.returncode==0,result.stderr

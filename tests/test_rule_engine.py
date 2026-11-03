@@ -10,7 +10,7 @@ def test_disabled_rule_is_not_executed_and_risk_configuration_persists(tmp_path)
     path=tmp_path/'audit.db'
     engine=RuleEngine(ROOT/'config/rules.json',RiskListStore(path))
     current=rec();history=[rec('1'),rec('2')]
-    engine.update_rule('N-A03',{'enabled':False,'priority':'LOW'})
+    engine.update_rule('N-A03',{'enabled':False,'threshold':{'low':3,'medium':6,'high':12}})
     restarted=RuleEngine(ROOT/'config/rules.json',RiskListStore(path))
     results=restarted.run(current,AssociationIndex.build(history),EnterpriseCheck())
     assert 'N-A03' not in [r.rule_id for r in results]
@@ -31,7 +31,7 @@ def test_non_new_businesses_do_not_execute_new_or_blacklist_rules(tmp_path):
 
 def test_different_companies_with_same_full_address_and_legal_id_hit():
     results=run(rec(),[rec('OTHER')])
-    assert results['N-C01'].status=='HIT'
+    assert results['N-C01'].status=='NOT_HIT'
     assert results['N-C04'].status=='HIT'
     assert results['N-C04'].evidence[0]['count']==2
-    assert results['N-C04'].evidence[0]['related_count']==1
+    assert results['N-C04'].evidence[0]['related_count']==2

@@ -5,7 +5,6 @@ import json
 import re
 import threading
 from collections import defaultdict
-from datetime import timedelta
 from pathlib import Path
 from functools import lru_cache
 
@@ -69,18 +68,30 @@ def evidence_record(r):
                 'source_sheet':r.source_sheet,'source_row':r.source_row}
 
 
+RANK = {RiskLevel.NONE:0, RiskLevel.UNKNOWN:0, RiskLevel.LOW:1, RiskLevel.MEDIUM_HIGH:2, RiskLevel.HIGH:3}
+
+
+def validate_thresholds(value):
+    if not isinstance(value,dict) or set(value) != {'low','medium','high'}:
+        raise ValueError('请同时填写低、中、高风险三个阈值')
+    if any(type(v) is not int or v <= 0 for v in value.values()):
+        raise ValueError('阈值必须为正整数')
+    if not value['low'] < value['medium'] < value['high']:
+        raise ValueError('阈值必须满足低风险 < 中风险 < 高风险')
+    return dict(value)
+
+
 class HistoryLookup:
     def __init__(self,index):
         self.by_person=defaultdict(list); self.by_phone=defaultdict(list)
-        self.by_exact=defaultdict(list); self.by_shared=defaultdict(list); self.by_region=defaultdict(list)
-        for r in index.records:
+        self.by_exact=defaultdict(list); self.by_shared=defaultdict(list)
+        unique={(r.business_type,r.application_no):r for r in index.records}
+        for r in unique.values():
             if r.business_type != BusinessType.NEW or r.application_status not in {'制卡中','已处理'}: continue
-            for role,pid,number in people(r):
-                if identifier(pid): self.by_person[(role,identifier(pid))].append(r)
+            for _,pid,number in people(r):
+                if identifier(pid): self.by_person[identifier(pid)].append(r)
                 if phone(number): self.by_phone[phone(number)].append(r)
-            for target,key in [(self.by_exact,exact_address(r.company_address)),
-                               (self.by_shared,shared_address(r.company_address)),
-                               (self.by_region,address_region(r.company_address_region or r.company_address))]:
+            for target,key in [(self.by_exact,exact_address(r.company_address)),(self.by_shared,shared_address(r.company_address))]:
                 if key: target[key].append(r)
 
 
@@ -91,34 +102,42 @@ class RuleEngine:
         self.risk_store=risk_store
         self._index=None; self._lookup=None; self._lock=threading.RLock()
 
+    def policy_snapshot(self):
+        result=self._base.model_copy(deep=True)
+        overrides,entries=self.risk_store.policy_inputs() if self.risk_store else ({},[])
+        for rule in result.rules:
+            override=overrides.get(rule.id,{})
+            if override:
+                rule.enabled=bool(override['enabled'])
+                if override.get('threshold_json') and not rule.fixed_risk:
+                    rule.threshold=validate_thresholds(json.loads(override['threshold_json']))
+        result.rules.sort(key=lambda r:([AuditStage.AGENT,AuditStage.COMPANY,AuditStage.OPERATOR].index(r.stage),r.order,r.id))
+        material={'rules':[r.model_dump(mode='json') for r in result.rules],
+                  'blacklist':[(e['kind'],e['match_key']) for e in entries]}
+        result.version=self._base.version+'+'+hashlib.sha256(json.dumps(material,sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:12]
+        return {'rule_set':result.model_dump(mode='json'),'lists':entries}
+
     @property
     def rule_set(self):
-        result=self._base.model_copy(deep=True)
-        if self.risk_store:
-            overrides=self.risk_store.rule_overrides()
-            for rule in result.rules:
-                if rule.id in overrides:
-                    rule.enabled=bool(overrides[rule.id]['enabled']); rule.priority=RiskLevel(overrides[rule.id]['priority'])
-            if overrides:
-                result.version += '+'+hashlib.sha256(json.dumps(overrides,sort_keys=True).encode()).hexdigest()[:10]
-        result.rules.sort(key=lambda r:([AuditStage.AGENT,AuditStage.COMPANY,AuditStage.OPERATOR].index(r.stage),r.order,r.id))
-        return result
+        return RuleSet.model_validate(self.policy_snapshot()['rule_set'])
 
     def update_rule(self,rule_id,changes):
         rule=next((r for r in self.rule_set.rules if r.id==rule_id),None)
         if not rule: raise KeyError('规则不存在')
         if not rule.implemented: raise ValueError('该业务规则待实现，暂不能启用')
-        if set(changes)-{'enabled','priority'}: raise ValueError('仅支持修改启用状态与风险级别')
-        priority=RiskLevel(changes.get('priority',rule.priority))
-        if priority not in {RiskLevel.HIGH,RiskLevel.MEDIUM_HIGH,RiskLevel.LOW}: raise ValueError('风险级别必须为高、中、低')
-        if rule.fixed_risk and priority!=RiskLevel.HIGH: raise ValueError('黑名单命中固定为高风险')
+        if set(changes)-{'enabled','threshold','priority'}: raise ValueError('仅支持修改启用状态与风险阈值')
+        if 'priority' in changes and changes['priority'] != 'HIGH':
+            raise ValueError('黑名单固定高风险；计数规则请设置三级阈值')
+        if rule.fixed_risk and 'threshold' in changes: raise ValueError('黑名单固定高风险，无计数阈值')
+        threshold=validate_thresholds(changes.get('threshold',rule.threshold)) if not rule.fixed_risk else {}
         enabled=changes.get('enabled',rule.enabled)
-        if not isinstance(enabled,bool): raise ValueError('enabled必须为布尔值')
-        self.risk_store.save_rule(rule_id,enabled,priority)
+        if type(enabled) is not bool: raise ValueError('enabled必须为布尔值')
+        self.risk_store.save_rule(rule_id,enabled,rule.priority,threshold)
         return next(r for r in self.rule_set.rules if r.id==rule_id)
 
-    def run(self,record,index,enterprise: EnterpriseCheck):
-        rule_set = self.rule_set
+    def run(self,record,index,enterprise: EnterpriseCheck,policy=None):
+        policy=policy or self.policy_snapshot()
+        rule_set=RuleSet.model_validate(policy['rule_set'])
         with self._lock:
             if self._index is not index:
                 self._index=index; self._lookup=HistoryLookup(index)
@@ -126,39 +145,39 @@ class RuleEngine:
         results=[]
         if record.business_type != BusinessType.NEW:
             return [RuleResult(rule_id='PENDING',rule_name='业务审核规则待完善',status=RuleStatus.NOT_EVALUATED,
-                     risk_level=RiskLevel.UNKNOWN,summary='该业务已接入数据查询和统计，审核规则尚未实现。',source='SYSTEM')]
+                     risk_level=RiskLevel.UNKNOWN,summary='该业务已接入数据查询和统计，审核规则尚未实现。',source='SYSTEM',rule_version=rule_set.version)]
         for definition in rule_set.rules:
             if not definition.enabled or record.business_type not in definition.business_types: continue
-            findings=[]
-            subjects=operators_for(record) if definition.stage==AuditStage.OPERATOR else [None]
             if definition.stage==AuditStage.OPERATOR and record.operator_request_state==OperatorRequestState.NONE:
                 results.append(RuleResult(rule_id=definition.id,rule_name=definition.name,status=RuleStatus.NOT_APPLICABLE,
                     risk_level=RiskLevel.NONE,summary='本申请未申请操作员卡',rule_version=rule_set.version))
                 continue
-            if not subjects: subjects=[None]
-            for operator in subjects:
+            subjects=operators_for(record) if definition.stage==AuditStage.OPERATOR else [None]
+            findings=[]
+            for operator in subjects or [None]:
                 try:
-                    finding=self._evaluate(definition,record,lookup,operator)
+                    finding=self._evaluate(definition,record,lookup,operator,policy['lists'])
                 except (ValueError,TypeError,KeyError) as exc:
                     finding=RuleStageFinding(stage=definition.stage,subject_role=definition.stage.value,
                         subject_ref=f'operator:{operator.sequence}' if operator else '',status=RuleStatus.ERROR,
                         risk_level=RiskLevel.UNKNOWN,summary=f'规则执行失败：{exc}')
                 findings.append(finding)
-            status=next((s for s in (RuleStatus.HIT,RuleStatus.ERROR,RuleStatus.NOT_EVALUATED) if any(f.status==s for f in findings)),RuleStatus.NOT_HIT)
-            results.append(RuleResult(rule_id=definition.id,rule_name=definition.name,status=status,
-                risk_level=definition.priority if status==RuleStatus.HIT else RiskLevel.UNKNOWN if status in {RuleStatus.ERROR,RuleStatus.NOT_EVALUATED} else RiskLevel.NONE,
+            status=next((s for s in (RuleStatus.HIT,RuleStatus.ERROR,RuleStatus.NOT_EVALUATED) if any(f.status==s for f in findings)),
+                        RuleStatus.NOT_APPLICABLE if all(f.status==RuleStatus.NOT_APPLICABLE for f in findings) else RuleStatus.NOT_HIT)
+            level=max((f.risk_level for f in findings if f.status==RuleStatus.HIT),key=RANK.get,default=RiskLevel.UNKNOWN if status in {RuleStatus.ERROR,RuleStatus.NOT_EVALUATED} else RiskLevel.NONE)
+            results.append(RuleResult(rule_id=definition.id,rule_name=definition.name,status=status,risk_level=level,
                 summary='；'.join(f.summary for f in findings),stage_findings=findings,
-                evidence=[e for f in findings if f.status==RuleStatus.HIT for e in f.evidence],
-                source='RISK_LIST' if definition.executor.startswith('blacklist_') else 'DATABASE',rule_version=rule_set.version))
+                evidence=[e for f in findings for e in f.evidence],
+                source='RISK_LIST' if definition.fixed_risk else 'DATABASE',rule_version=rule_set.version))
         return results
 
-    def _evaluate(self,d,r,lookup,o):
+    def _evaluate(self,d,r,lookup,o,entries):
         role='OPERATOR' if d.stage==AuditStage.OPERATOR else 'AGENT' if d.stage==AuditStage.AGENT else 'LEGAL'
         pid,number=(o.person_id,o.phone) if o else (r.agent_id,r.agent_phone) if role=='AGENT' else (r.legal_person_id,r.legal_person_phone)
-        label=f'操作员{o.sequence} {o.name}'.strip() if o else '经办人' if role=='AGENT' else '公司/法人'
-        def finding(status,summary,evidence=None):
+        label=f'操作员{o.sequence} {o.name}'.strip() if o else '经办人' if role=='AGENT' else '法人'
+        def finding(status,summary,evidence=None,level=None):
             return RuleStageFinding(stage=d.stage,subject_role=label,subject_ref=f'operator:{o.sequence}' if o else '',
-                status=status,risk_level=d.priority if status==RuleStatus.HIT else RiskLevel.UNKNOWN if status==RuleStatus.NOT_EVALUATED else RiskLevel.NONE,
+                status=status,risk_level=level or (RiskLevel.HIGH if status==RuleStatus.HIT else RiskLevel.UNKNOWN if status in {RuleStatus.NOT_EVALUATED,RuleStatus.ERROR} else RiskLevel.NONE),
                 summary=summary,evidence=evidence or [])
         if role=='OPERATOR' and o is None:
             return finding(RuleStatus.NOT_EVALUATED,'已申请操作员卡但缺少操作员明细')
@@ -169,68 +188,64 @@ class RuleEngine:
                 'blacklist_region':('REGION',r.company_address_region or r.company_address),
                 'blacklist_operator':('USER',pid)}[executor]
             if not value: return finding(RuleStatus.NOT_EVALUATED,'缺少名单比对所需字段')
-            matches=self.risk_store.match(kind,value) if self.risk_store else []
+            key=compact(value) if kind=='REGION' else identifier(value)
+            matches=[e for e in entries if e['kind']==kind and e['match_key'] and
+                     (e['match_key'] in key if kind=='REGION' else e['match_key']==key)]
             return finding(RuleStatus.HIT if matches else RuleStatus.NOT_HIT,
                 f'{label}命中{len(matches)}条名单' if matches else '未命中已启用名单',
                 [{'blacklist_matches':matches}] if matches else [])
-        threshold=int(d.threshold.get('count',1)); candidates=[]; values=set(); key=''; missing=''
-        if executor.endswith('_phones') or executor.endswith('_companies') or executor=='operator_legals':
-            if not identifier(pid): missing='缺少证件号，不能用姓名替代身份比对'
-            else:
-                candidates=lookup.by_person.get((role,identifier(pid)),[])
-                records=[r,*candidates]
-                if executor.endswith('_phones'):
-                    for record in records:
-                        values.update(phone(num) for pr,p,num in people(record) if pr==role and identifier(p)==identifier(pid) and phone(num))
-                    key='phone_count'
-                    if not phone(number): missing='缺少当前主体手机号'
-                elif executor=='operator_legals':
-                    values={identifier(record.legal_person_id) for record in records if identifier(record.legal_person_id)}
-                    key='legal_person_count'
-                    if not r.legal_person_id: missing='缺少当前法人证件号'
-                else:
-                    values={record.unified_social_credit_code for record in records if record.unified_social_credit_code}
-                    key='company_count'
-                    if not r.unified_social_credit_code: missing='缺少当前企业统一社会信用代码'
-        elif executor.endswith('_phone_people'):
-            if not phone(number): missing='缺少当前主体手机号'
-            else:
-                candidates=lookup.by_phone.get(phone(number),[])
-                values={identifier(p) for record in [r,*candidates] for _,p,num in people(record)
-                        if identifier(p) and phone(num)==phone(number)}
-                key='person_count'
-                if not identifier(pid): missing='缺少当前主体证件号'
-        elif executor in {'shared_address','exact_address','region_week'}:
-            if executor=='shared_address':
-                target=shared_address(r.company_address); candidates=lookup.by_shared.get(target,[])
-            elif executor=='exact_address':
-                target=exact_address(r.company_address); candidates=lookup.by_exact.get(target,[])
-            else:
-                target=address_region(r.company_address_region or r.company_address)
-                candidates=lookup.by_region.get(target,[])
-                if r.application_time:
-                    start=r.application_time-timedelta(days=int(d.threshold.get('days',7)))
-                    candidates=[h for h in candidates if h.application_time and start <= h.application_time <= r.application_time]
-                else: missing='缺少申请时间，无法核对近一周'
-            if not target: missing='缺少完整企业地址或可识别省市区'
-            if not r.unified_social_credit_code: missing='缺少当前企业统一社会信用代码'
-            values={h.unified_social_credit_code for h in [r,*candidates] if h.unified_social_credit_code}
-            key='company_count'
-        elif executor=='cross_roles':
-            if not identifier(pid) or not identifier(r.legal_person_id): missing='缺少操作员或法人证件号'
-            elif not r.unified_social_credit_code:missing='缺少当前企业统一社会信用代码，无法核对跨企业关系'
-            else:
-                candidates=[h for h in lookup.by_person.get(('LEGAL',identifier(pid)),[])
-                    if h.unified_social_credit_code and h.unified_social_credit_code != r.unified_social_credit_code
-                    and any(identifier(op.person_id)==identifier(r.legal_person_id) for op in operators_for(h))]
-                values={h.unified_social_credit_code for h in candidates};key='company_count'
-        else: missing='该规则待实现'
-        if missing: return finding(RuleStatus.NOT_EVALUATED,missing)
-        # Current snapshot participates in counts once, but is never a related row.
-        unique={h.application_no:h for h in candidates if h.application_no != r.application_no}
-        count=len(values)
-        hit=count >= threshold
-        summary=f'{label}：{d.name}，去重计数{count}，命中阈值≥{threshold}'
-        evidence={'count':count,key:count,'threshold':threshold,'values':sorted(values),
-                  'related_count':len(unique),'related_applications':[evidence_record(h) for h in unique.values()]}
-        return finding(RuleStatus.HIT if hit else RuleStatus.NOT_HIT,summary,[evidence])
+        target=identifier(pid); candidates=[]; values=set(); missing=False; key='company_count'
+        if executor.endswith('_phone_people'):
+            target=phone(number)
+            if not target:return finding(RuleStatus.NOT_EVALUATED,'缺少当前主体手机号')
+            candidates=lookup.by_phone.get(target,[])
+            match=lambda h:any(phone(num)==target for _,p,num in people(h))
+            collect=lambda h:[identifier(p) for _,p,num in people(h) if phone(num)==target]
+            key='person_count'
+        elif executor.endswith('_phones') or executor.endswith('_companies'):
+            if not target:return finding(RuleStatus.NOT_EVALUATED,'缺少证件号，不能用姓名替代身份比对')
+            candidates=lookup.by_person.get(target,[])
+            match=lambda h:any(identifier(p)==target for _,p,num in people(h))
+            if executor.endswith('_phones'):
+                collect=lambda h:[phone(num) for _,p,num in people(h) if identifier(p)==target]
+                key='phone_count'
+            else:collect=lambda h:[identifier(h.unified_social_credit_code)]
+        elif executor in {'shared_address','exact_address'}:
+            normalize=shared_address if executor=='shared_address' else exact_address
+            target=normalize(r.company_address)
+            if not target:return finding(RuleStatus.NOT_EVALUATED,'缺少企业地址')
+            candidates=(lookup.by_shared if executor=='shared_address' else lookup.by_exact).get(target,[])
+            match=lambda h:normalize(h.company_address)==target
+            collect=lambda h:[identifier(h.unified_social_credit_code)]
+        elif executor.startswith('cross_'):
+            first,second={'cross_agent_legal':('AGENT','LEGAL'),'cross_operator_legal':('OPERATOR','LEGAL'),
+                          'cross_operator_agent':('OPERATOR','AGENT')}[executor]
+            a=identifier(o.person_id if o else r.agent_id)
+            b=identifier(r.agent_id if second=='AGENT' else r.legal_person_id)
+            if not a or not b:return finding(RuleStatus.NOT_EVALUATED,'缺少交叉办理的两名人员证件号')
+            if a==b:return finding(RuleStatus.NOT_APPLICABLE,'同一人兼任两个角色，不属于两人交叉办理')
+            candidates=lookup.by_person.get(a,[])
+            def match(h):
+                ids1={identifier(p) for role,p,_ in people(h) if role==first}
+                ids2={identifier(p) for role,p,_ in people(h) if role==second}
+                return (a in ids1 and b in ids2) or (b in ids1 and a in ids2)
+            collect=lambda h:[identifier(h.unified_social_credit_code)]
+        else:return finding(RuleStatus.NOT_EVALUATED,'该规则待实现')
+        # Replace an older copy of this application before matching or counting.
+        unique={(h.business_type,h.application_no):h for h in candidates if (h.business_type,h.application_no)!=(r.business_type,r.application_no)}
+        records=[r,*unique.values()]
+        related=[]
+        for h in records:
+            if not match(h):continue
+            items=collect(h);missing=missing or any(not v for v in items)
+            values.update(v for v in items if v)
+            related.append(evidence_record(h)|{'is_current':(h.business_type,h.application_no)==(r.business_type,r.application_no)})
+        thresholds=validate_thresholds(d.threshold); count=len(values)
+        level=next((level for name,level in [('high',RiskLevel.HIGH),('medium',RiskLevel.MEDIUM_HIGH),('low',RiskLevel.LOW)] if count>=thresholds[name]),RiskLevel.NONE)
+        threshold=thresholds[{RiskLevel.HIGH:'high',RiskLevel.MEDIUM_HIGH:'medium'}.get(level,'low')]
+        evidence={'count':count,key:count,'threshold':threshold,'thresholds':thresholds,'values':sorted(values),
+                  'related_count':len(related),'related_applications':related,'incomplete':missing,'includes_current':True}
+        summary=f'{d.name}，去重计数{"至少" if missing else ""}{count}，阈值≥{threshold}'
+        if missing:summary+='；部分计数字段缺失，需核验'
+        return finding(RuleStatus.HIT if level!=RiskLevel.NONE else RuleStatus.NOT_EVALUATED if missing else RuleStatus.NOT_HIT,
+                       summary,[evidence],level if level!=RiskLevel.NONE else None)

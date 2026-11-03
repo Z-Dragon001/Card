@@ -83,7 +83,7 @@ def test_freshness_ignores_import_locations_but_detects_business_changes():
 
 
 def test_high_risk_application_with_unverified_stage_is_counted_in_both_metrics(tmp_path):
-    with client_for(tmp_path,count=3) as client:
+    with client_for(tmp_path,count=10) as client:
         for rule_id in ['B-A01','N-A01','N-A02','N-A03']:
             client.patch('/api/rules/'+rule_id,json={'enabled':False})
         result=client.post('/api/audits/single',json={'application_no':'N1'}).json()

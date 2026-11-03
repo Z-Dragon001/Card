@@ -107,6 +107,7 @@ class ApplicationRecord(BaseModel):
     source_version: str
     raw_data: dict[str, Any] = Field(default_factory=dict)
     data_warnings: list[str] = Field(default_factory=list)
+    sync_metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class DataSourceInfo(BaseModel):
@@ -268,7 +269,16 @@ class AuditResult(BaseModel):
     origin_sequence: int = 1
     execution_status: str = "COMPLETED"
     application_fingerprint: str = ""
+    reference_version: str = ""
+    sync_context: dict[str, Any] = Field(default_factory=dict)
     application_snapshot: dict[str, Any] = Field(default_factory=dict)
+    computed_risk_level: RiskLevel | None = None
+    human_review: dict[str, Any] = Field(default_factory=dict)
+    verification_status: str = "COMPLETE"
+    risk_counts: dict[str, int] = Field(default_factory=dict)
+    policy_snapshot_id: str = ""
+    generation_human_review: dict[str, Any] = Field(default_factory=dict)
+    freshness: dict[str, Any] = Field(default_factory=dict)
 
 
 class SingleAuditRequest(BaseModel):
@@ -303,6 +313,7 @@ class BatchJob(BaseModel):
     errors: list[dict[str, str]] = Field(default_factory=list)
     filters: dict[str, Any] = Field(default_factory=dict)
     application_nos: list[str] = Field(default_factory=list)
+    policy_snapshot: dict[str, Any] = Field(default_factory=dict)
 
 
 class HumanDecisionRequest(BaseModel):

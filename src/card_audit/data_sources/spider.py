@@ -59,6 +59,9 @@ class SpiderApplicationDataSource:
                 CREATE INDEX IF NOT EXISTS idx_spider_person ON application_people(person_id,role);
                 CREATE INDEX IF NOT EXISTS idx_spider_phone ON application_people(phone);
             ''')
+        from card_audit.data_sync.repository import BusinessRepository
+        self.repository = BusinessRepository(self.db_path)
+        self._cached_revision = None
         self._load()
 
     @contextmanager
@@ -78,6 +81,7 @@ class SpiderApplicationDataSource:
         return BUSINESS_LABELS[parts[0]], parts[1]
 
     def _read(self, path, version, business, status):
+        from card_audit.data_sync.normalization import normalize_fields
         result, warnings = [], []
         book = load_workbook(path, read_only=True, data_only=True)
         try:
@@ -86,81 +90,32 @@ class SpiderApplicationDataSource:
                 headers = [str(v).strip() if v is not None else '' for v in next(rows, ())]
                 if not any(headers):
                     continue
-                required = ['申请单编号', '统一社会信用代码']
-                if any(h not in headers for h in required) or not ({'单位名称','企业名称'} & set(headers)):
+                if any(h not in headers for h in ['申请单编号','统一社会信用代码']) or not ({'单位名称','企业名称'} & set(headers)):
                     raise ValueError(f'{path.name}/{sheet.title} 缺少申请单编号、信用代码或单位名称列')
                 for number, values in enumerate(rows, 2):
                     if not any(text(v) for v in values):
                         continue
                     raw = dict(zip(headers, values))
-                    def get(field):
-                        return next((raw[a] for a in HEADER_ALIASES[field] if text(raw.get(a))), '')
-                    no = identifier(get('application_no'))
+                    no = identifier(raw.get('申请单编号'))
                     if not no:
                         warnings.append(f'{path.name}/{sheet.title}:{number} 缺申请单号，未导入')
                         continue
-                    row_business = text(get('application_type')).replace('业务','')
+                    row_business = text(raw.get('申请单类型')).replace('业务','')
                     if row_business and row_business != next(k for k,v in BUSINESS_LABELS.items() if v == business):
                         raise ValueError(f'{path.name}:{number} 业务列与文件名冲突')
-                    row_status = text(get('application_status')) or status
-                    if row_status not in APPLICATION_STATUSES or row_status != status:
+                    row_status = text(raw.get('申请单状态')) or status
+                    if row_status != status:
                         raise ValueError(f'{path.name}:{number} 状态列与文件名冲突')
-                    data = {field: text(get(field)) for field in HEADER_ALIASES}
-                    for field in ('application_time','cancellation_time','established_at'):
-                        data[field] = parse_datetime(get(field))
-                    for field in ('application_no','unified_social_credit_code','agent_id','legal_person_id'):
-                        data[field] = identifier(data[field])
-                    for field in ('agent_phone','legal_person_phone'):
-                        data[field] = phone(data[field])
-                    cards = parse_requested_card_types(data['card_type'])
-                    operators, row_warnings = [], []
-                    structured = text(raw.get('操作员_JSON'))
-                    if structured:
-                        try:
-                            items = json.loads(structured)
-                            if not isinstance(items,list) or any(not isinstance(o,dict) for o in items):
-                                raise ValueError('应为对象列表')
-                            for seq, o in enumerate(items,1):
-                                operators.append(OperatorApplicant(sequence=seq,name=text(o.get('姓名')),
-                                    person_id=identifier(o.get('证件号码')),phone=phone(o.get('电话')),
-                                    card_no=identifier(o.get('卡号')),document_type=text(o.get('证件类型')),
-                                    source_sheet=sheet.title,source_row=number,raw_data=o))
-                        except (ValueError,TypeError) as exc:
-                            raise ValueError(f'{path.name}:{number} 操作员JSON无效：{exc}') from exc
-                    elif any(text(raw.get(k)) for k in ('操作员姓名','操作员证件号码','操作员电话')):
-                        # Crawler legacy columns join people with separators; never merge them into one identity.
-                        split = lambda v: [text(x) for x in re.split(r'[\n;；、|]+', text(v))]
-                        columns = [split(raw.get(k)) for k in ('操作员姓名','操作员证件号码','操作员电话','操作员卡号')]
-                        for idx in range(max(map(len,columns))):
-                            vals = [col[idx] if idx < len(col) else '' for col in columns]
-                            operators.append(OperatorApplicant(sequence=idx+1,name=vals[0],person_id=identifier(vals[1]),
-                                phone=phone(vals[2]),card_no=identifier(vals[3]),source_sheet=sheet.title,source_row=number))
-                    requested = RequestedCardType.OPERATOR in cards or bool(operators)
-                    state = OperatorRequestState.REQUESTED if requested else (
-                        OperatorRequestState.NONE if RequestedCardType.LEGAL in cards else OperatorRequestState.UNKNOWN)
-                    expected = text(raw.get('操作员数量'))
-                    complete = bool(structured) and (not expected or expected == str(len(operators)))
-                    completeness = OperatorListCompleteness.COMPLETE if (complete or state == OperatorRequestState.NONE) else OperatorListCompleteness.PARTIAL
-                    if requested and not complete:
-                        row_warnings.append('操作员明细或数量尚未完整核验')
-                    if get('application_time') and data['application_time'] is None:
-                        row_warnings.append('申请时间格式无法识别')
-                    if operators:
-                        data.update(operator_name=operators[0].name,operator_id=operators[0].person_id,
-                                    operator_phone=operators[0].phone,operator_card_no=operators[0].card_no)
-                    data['application_status'] = row_status
-                    result.append(ApplicationRecord(**data,business_type=business,
-                        record_id=f'{business.value}:{no}',requested_card_types=cards,operators=operators,
-                        operator_request_state=state,operator_list_completeness=completeness,
-                        company_address_region=text(raw.get('企业地址（含省市区）')) or data['company_address'],
-                        source_file=path.name,source_sheet=sheet.title,source_row=number,source_version=version,
-                        raw_data=raw,data_warnings=row_warnings))
+                    result.append(normalize_fields(raw,business,status,source_file=path.name,source_sheet=sheet.title,
+                                                   source_row=number,source_version=version))
         finally:
             book.close()
         return result,warnings
 
-    def refresh(self, force=False, business_type=None):
+    def refresh(self, force=False, business_type=None, import_history=False):
         with self._lock:
+            if self.repository.store.live_enabled() and not import_history:
+                return self.info(business_type)
             if not self.directory.exists():
                 self._info.warnings = [f'爬虫数据目录不存在：{self.directory}']
                 return self.info(business_type)
@@ -190,7 +145,7 @@ class SpiderApplicationDataSource:
                         for r in records:
                             c.execute('INSERT OR IGNORE INTO application_snapshots VALUES (?,?,?,?,?,?,?,?)',
                                 (path.name,version,r.source_sheet,r.source_row,r.business_type.value,r.application_no,observed,r.model_dump_json()))
-                    # Keep snapshots as provenance. Removed files no longer contribute to current applications.
+                    # Keep provenance; missing files must never delete already imported business facts.
                     active = {p.name for p in files}
                     for row in c.execute('SELECT path FROM import_files').fetchall():
                         if row['path'] not in active:
@@ -201,17 +156,30 @@ class SpiderApplicationDataSource:
                     latest = {}
                     for row in rows:
                         latest[(row['business_type'],row['application_no'])] = ApplicationRecord.model_validate_json(row['record_json'])
-                    c.execute('DELETE FROM applications'); c.execute('DELETE FROM application_people')
-                    for r in latest.values():
-                        c.execute('INSERT INTO applications VALUES (?,?,?,?,?,?,?,?,?,?)',
+                    from card_audit.review_state import application_fingerprint
+                    live_keys = {(r[0],r[1]) for r in c.execute('SELECT business_type,application_no FROM application_sync')}
+                    current = {(row['business_type'],row['application_no']):ApplicationRecord.model_validate_json(row['record_json'])
+                               for row in c.execute('SELECT business_type,application_no,record_json FROM applications')}
+                    changed = False
+                    for key,r in latest.items():
+                        if key in live_keys:
+                            continue
+                        old=current.get(key)
+                        if old and application_fingerprint(old.model_dump(mode='json'))==application_fingerprint(r.model_dump(mode='json')):
+                            continue
+                        changed=True
+                        c.execute('INSERT INTO applications VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(business_type,application_no) DO UPDATE SET credit_code=excluded.credit_code,company_name=excluded.company_name,status=excluded.status,application_time=excluded.application_time,company_address=excluded.company_address,region_address=excluded.region_address,source_version=excluded.source_version,record_json=excluded.record_json',
                             (r.business_type.value,r.application_no,r.unified_social_credit_code,r.company_name,
                              r.application_status,r.application_time.isoformat() if r.application_time else None,
                              r.company_address,r.company_address_region,r.source_version,r.model_dump_json()))
+                        c.execute('DELETE FROM application_people WHERE business_type=? AND application_no=?',key)
                         people = [('AGENT',0,r.agent_name,r.agent_id,r.agent_phone,''),
                                   ('LEGAL',0,r.legal_person_name,r.legal_person_id,r.legal_person_phone,r.legal_card_no)]
                         people += [('OPERATOR',o.sequence,o.name,o.person_id,o.phone,o.card_no) for o in r.operators]
                         c.executemany('INSERT INTO application_people VALUES (?,?,?,?,?,?,?,?)',
-                                      [(r.business_type.value,r.application_no,*p) for p in people])
+                                      [(r.business_type.value,r.application_no,*person) for person in people])
+                    if changed:
+                        c.execute('UPDATE business_state SET revision=revision+1,reference_revision=reference_revision+1,updated_at=? WHERE id=1',(datetime.now(UTC).isoformat(),))
                 self._load()
                 self._info = DataSourceInfo(available=bool(files),path=str(self.directory),
                     source_version=hashlib.sha256('|'.join(versions).encode()).hexdigest(),
@@ -223,18 +191,27 @@ class SpiderApplicationDataSource:
             return self.info(business_type)
 
     def _load(self):
-        with self._connect() as c:
-            self._records = [ApplicationRecord.model_validate_json(row['record_json']) for row in c.execute('SELECT record_json FROM applications')]
-        if self._records:
-            self._info.available = True
-            self._info.record_count = len(self._records)
+        with self._lock:
+            with self._connect() as c:
+                revision=c.execute('SELECT revision FROM business_state WHERE id=1').fetchone()[0]
+            if revision != self._cached_revision:
+                self._records,state=self.repository.read_snapshot()
+                self._cached_revision=state['revision']
+                self._info.modified_at=parse_datetime(state['updated_at'])
+            self._info.available=bool(self._records)
+            self._info.record_count=len(self._records)
+            self._info.source_version=hashlib.sha256(f'database:{self._cached_revision}'.encode()).hexdigest()
 
     def info(self,business_type=None):
+        self._load()
         info = self._info.model_copy(deep=True)
         if business_type is not None:
             info.business_type = business_type
             info.record_count = sum(r.business_type == business_type for r in self._records)
         return info
+
+    def read_snapshot(self):
+        return self.repository.read_snapshot()
 
     def infos(self):
         return {kind:self.info(kind) for kind in BusinessType}
@@ -243,6 +220,7 @@ class SpiderApplicationDataSource:
         if date_from and date_to and date_from > date_to:
             raise ValueError('开始日期不能晚于结束日期')
         q = text(query).lower()
+        self._load()
         with self._lock:
             rows = [r for r in self._records if (business_type is None or r.business_type == business_type)
                     and (not application_status or r.application_status == application_status)
@@ -253,15 +231,14 @@ class SpiderApplicationDataSource:
             return [r.model_copy(deep=True) for r in rows[(page-1)*page_size:page*page_size]],len(rows)
 
     def get_application(self,application_no,business_type=BusinessType.NEW):
-        with self._lock:
-            for r in self._records:
-                if r.application_no == identifier(application_no) and r.business_type == business_type:
-                    return r.model_copy(deep=True)
+        record=self.repository.get_record(business_type,identifier(application_no),include_context=True)
+        if record:return record
         raise KeyError(f'申请单不存在：{application_no}')
 
     def get_applications(self,application_nos,business_type=BusinessType.NEW):
         return [self.get_application(n,business_type) for n in application_nos]
 
     def get_all_for_analysis(self,business_type=None):
+        self._load()
         with self._lock:
             return [r.model_copy(deep=True) for r in self._records if business_type is None or r.business_type == business_type]

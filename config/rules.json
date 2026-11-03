@@ -1,9 +1,9 @@
 {
-  "version": "4.0.0",
+  "version": "5.0.0",
   "rules": [
     {
       "id": "B-A01",
-      "name": "经办人命中用户黑名单",
+      "name": "经办人·黑名单用户",
       "stage": "AGENT",
       "executor": "blacklist_agent",
       "threshold": {},
@@ -15,11 +15,11 @@
       "business_types": [
         "NEW"
       ],
-      "description": "经办人命中用户黑名单"
+      "description": "经办人·黑名单用户"
     },
     {
       "id": "B-C01",
-      "name": "法人命中用户黑名单",
+      "name": "法人·黑名单用户",
       "stage": "COMPANY",
       "executor": "blacklist_legal",
       "threshold": {},
@@ -31,11 +31,11 @@
       "business_types": [
         "NEW"
       ],
-      "description": "法人命中用户黑名单"
+      "description": "法人·黑名单用户"
     },
     {
       "id": "B-C02",
-      "name": "企业命中公司黑名单",
+      "name": "企业·黑名单公司",
       "stage": "COMPANY",
       "executor": "blacklist_company",
       "threshold": {},
@@ -47,11 +47,11 @@
       "business_types": [
         "NEW"
       ],
-      "description": "企业命中公司黑名单"
+      "description": "企业·黑名单公司"
     },
     {
       "id": "B-C03",
-      "name": "企业地址命中地区黑名单",
+      "name": "企业地址·黑名单地区",
       "stage": "COMPANY",
       "executor": "blacklist_region",
       "threshold": {},
@@ -63,11 +63,11 @@
       "business_types": [
         "NEW"
       ],
-      "description": "企业地址命中地区黑名单"
+      "description": "企业地址·黑名单地区"
     },
     {
       "id": "B-O01",
-      "name": "操作员命中用户黑名单",
+      "name": "操作员·黑名单用户",
       "stage": "OPERATOR",
       "executor": "blacklist_operator",
       "threshold": {},
@@ -79,15 +79,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "操作员命中用户黑名单"
+      "description": "操作员·黑名单用户"
     },
     {
       "id": "N-A01",
-      "name": "经办人对应多个电话号码",
+      "name": "经办人·一人多号",
       "stage": "AGENT",
       "executor": "agent_phones",
       "threshold": {
-        "count": 3
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 1,
       "priority": "HIGH",
@@ -97,15 +99,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "经办人对应多个电话号码"
+      "description": "经办人·一人多号；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-A02",
-      "name": "经办人同一号码对应多个角色人员",
+      "name": "经办人·一号多人",
       "stage": "AGENT",
       "executor": "agent_phone_people",
       "threshold": {
-        "count": 2
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 2,
       "priority": "HIGH",
@@ -115,15 +119,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "经办人同一号码对应多个角色人员"
+      "description": "经办人·一号多人；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-A03",
-      "name": "经办人关联多家企业",
+      "name": "经办人·一人多企",
       "stage": "AGENT",
       "executor": "agent_companies",
       "threshold": {
-        "count": 3
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 3,
       "priority": "HIGH",
@@ -133,15 +139,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "经办人关联多家企业"
+      "description": "经办人·一人多企；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-C01",
-      "name": "同一法人项下关联多家企业",
+      "name": "法人·一人多企",
       "stage": "COMPANY",
       "executor": "legal_companies",
       "threshold": {
-        "count": 2
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 1,
       "priority": "HIGH",
@@ -151,15 +159,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "同一法人项下关联多家企业"
+      "description": "法人·一人多企；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-C02",
-      "name": "多家公司对应同一邮寄地址",
+      "name": "企业·同址多企（企业地址）",
       "stage": "COMPANY",
       "executor": "shared_address",
       "threshold": {
-        "count": 2
+        "low": 2,
+        "medium": 5,
+        "high": 10
       },
       "order": 2,
       "priority": "HIGH",
@@ -169,26 +179,7 @@
       "business_types": [
         "NEW"
       ],
-      "description": "多家公司对应同一邮寄地址"
-    },
-    {
-      "id": "N-C03",
-      "name": "同一时段同一区域多家企业办理",
-      "stage": "COMPANY",
-      "executor": "region_week",
-      "threshold": {
-        "count": 11,
-        "days": 7
-      },
-      "order": 3,
-      "priority": "HIGH",
-      "fixed_risk": false,
-      "enabled": true,
-      "implemented": true,
-      "business_types": [
-        "NEW"
-      ],
-      "description": "同一时段同一区域多家企业办理"
+      "description": "使用企业地址，归并同一园区或楼栋，按企业统一社会信用代码去重；计数包含当前申请单。"
     },
     {
       "id": "N-C04",
@@ -196,7 +187,9 @@
       "stage": "COMPANY",
       "executor": "exact_address",
       "threshold": {
-        "count": 2
+        "low": 2,
+        "medium": 5,
+        "high": 10
       },
       "order": 4,
       "priority": "HIGH",
@@ -206,15 +199,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "不同企业对应同一个经营地址"
+      "description": "按完整企业地址精确比对，保留门牌、楼栋和房号；当前数据以企业地址作为经营地址。"
     },
     {
       "id": "N-C05",
-      "name": "法人对应多个电话号码",
+      "name": "法人·一人多号",
       "stage": "COMPANY",
       "executor": "legal_phones",
       "threshold": {
-        "count": 3
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 5,
       "priority": "HIGH",
@@ -224,15 +219,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "法人对应多个电话号码"
+      "description": "法人·一人多号；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-C06",
-      "name": "法人同一号码对应多个角色人员",
+      "name": "法人·一号多人",
       "stage": "COMPANY",
       "executor": "legal_phone_people",
       "threshold": {
-        "count": 2
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 6,
       "priority": "HIGH",
@@ -242,15 +239,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "法人同一号码对应多个角色人员"
+      "description": "法人·一号多人；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-O01",
-      "name": "同一操作员担任多家企业操作员",
+      "name": "操作员·一人多企",
       "stage": "OPERATOR",
       "executor": "operator_companies",
       "threshold": {
-        "count": 2
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 1,
       "priority": "HIGH",
@@ -260,49 +259,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "同一操作员担任多家企业操作员"
-    },
-    {
-      "id": "N-O02",
-      "name": "法人代表不同，操作员相同",
-      "stage": "OPERATOR",
-      "executor": "operator_legals",
-      "threshold": {
-        "count": 2
-      },
-      "order": 2,
-      "priority": "HIGH",
-      "fixed_risk": false,
-      "enabled": true,
-      "implemented": true,
-      "business_types": [
-        "NEW"
-      ],
-      "description": "法人代表不同，操作员相同"
-    },
-    {
-      "id": "N-O03",
-      "name": "法人、操作员信息交叉办理多家企业",
-      "stage": "OPERATOR",
-      "executor": "cross_roles",
-      "threshold": {},
-      "order": 3,
-      "priority": "HIGH",
-      "fixed_risk": false,
-      "enabled": true,
-      "implemented": true,
-      "business_types": [
-        "NEW"
-      ],
-      "description": "法人、操作员信息交叉办理多家企业"
+      "description": "操作员·一人多企；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-O04",
-      "name": "操作员对应多个电话号码",
+      "name": "操作员·一人多号",
       "stage": "OPERATOR",
       "executor": "operator_phones",
       "threshold": {
-        "count": 3
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 4,
       "priority": "HIGH",
@@ -312,15 +279,17 @@
       "business_types": [
         "NEW"
       ],
-      "description": "操作员对应多个电话号码"
+      "description": "操作员·一人多号；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "N-O05",
-      "name": "操作员同一号码对应多个角色人员",
+      "name": "操作员·一号多人",
       "stage": "OPERATOR",
       "executor": "operator_phone_people",
       "threshold": {
-        "count": 2
+        "low": 3,
+        "medium": 5,
+        "high": 10
       },
       "order": 5,
       "priority": "HIGH",
@@ -330,7 +299,7 @@
       "business_types": [
         "NEW"
       ],
-      "description": "操作员同一号码对应多个角色人员"
+      "description": "操作员·一号多人；计数包含当前申请单，证件号跨经办人、法人及全部操作员比对。"
     },
     {
       "id": "C-01",
@@ -346,7 +315,7 @@
       "business_types": [
         "CANCEL"
       ],
-      "description": "规则占位，审核功能待完善"
+      "description": "制卡后短期内申请注销"
     },
     {
       "id": "C-02",
@@ -362,7 +331,67 @@
       "business_types": [
         "CANCEL"
       ],
-      "description": "规则占位，审核功能待完善"
+      "description": "企业工商注销状态核验"
+    },
+    {
+      "id": "N-C07",
+      "name": "法人×经办人·交叉多企",
+      "stage": "COMPANY",
+      "executor": "cross_agent_legal",
+      "threshold": {
+        "low": 2,
+        "medium": 5,
+        "high": 10
+      },
+      "order": 7,
+      "priority": "HIGH",
+      "enabled": true,
+      "implemented": true,
+      "fixed_risk": false,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重。"
+    },
+    {
+      "id": "N-O06",
+      "name": "操作员×法人·交叉多企",
+      "stage": "OPERATOR",
+      "executor": "cross_operator_legal",
+      "threshold": {
+        "low": 2,
+        "medium": 5,
+        "high": 10
+      },
+      "order": 6,
+      "priority": "HIGH",
+      "enabled": true,
+      "implemented": true,
+      "fixed_risk": false,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重。"
+    },
+    {
+      "id": "N-O07",
+      "name": "操作员×经办人·交叉多企",
+      "stage": "OPERATOR",
+      "executor": "cross_operator_agent",
+      "threshold": {
+        "low": 2,
+        "medium": 5,
+        "high": 10
+      },
+      "order": 7,
+      "priority": "HIGH",
+      "enabled": true,
+      "implemented": true,
+      "fixed_risk": false,
+      "business_types": [
+        "NEW"
+      ],
+      "description": "两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重。"
     }
   ]
 }

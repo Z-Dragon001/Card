@@ -18,6 +18,8 @@ from card_audit.rules import RuleEngine
 from card_audit.store import AuditStore
 from card_audit.risk_lists import RiskListStore
 from card_audit.management_api import router as management_router
+from card_audit.data_sync.api import router as sync_router
+from card_audit.data_sync.manager import SyncManager
 
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -34,7 +36,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (OSError, ValueError):
             # Health endpoint and UI expose the actionable source error.
             pass
-        yield
+        if app.state.sync_manager:app.state.sync_manager.resume()
+        try:
+            yield
+        finally:
+            if app.state.sync_manager:app.state.sync_manager.shutdown()
 
     app = FastAPI(
         title=settings.app_name,
@@ -66,8 +72,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.risk_store = risk_store
     app.state.enterprise_cache = enterprise_cache
     app.state.audit_service = audit_service
+    app.state.sync_manager = SyncManager(settings.spider_db_path,settings.crawler_dir) if settings.data_source_type=='spider' else None
     app.include_router(router)
     app.include_router(management_router)
+    app.include_router(sync_router)
 
     @app.middleware("http")
     async def security_headers(request, call_next):

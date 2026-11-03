@@ -5,7 +5,7 @@ import uuid
 from datetime import date,datetime,timezone,timedelta
 from typing import Any
 
-from fastapi import APIRouter,HTTPException,Query,Request,UploadFile,File
+from fastapi import APIRouter,HTTPException,Query,Request,UploadFile,File,Depends
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -74,36 +74,76 @@ def import_risks(kind:str,request:Request,file:UploadFile=File(...)):
     except (ValueError,UnicodeError) as exc:raise HTTPException(422,str(exc)) from exc
 
 
-def _batch_audit_search(request,business_type=None,application_status='',date_from=None,date_to=None,query='',job_id='',page=1,page_size=30,*,risk_only=True,risk_level='',reviewed_from=None,reviewed_to=None):
+def _batch_audit_search(request,business_type=None,application_status='',date_from=None,date_to=None,query='',job_id='',page=1,page_size=30,*,risk_only=True,risk_level='',reviewed_from=None,reviewed_to=None,**filters):
     if date_from and date_to and date_from>date_to:raise HTTPException(422,'开始日期不能晚于结束日期')
     if reviewed_from and reviewed_to and reviewed_from>reviewed_to:raise HTTPException(422,'审核开始日期不能晚于结束日期')
     return request.app.state.store.search_audits(business_type=business_type,application_status=application_status,
         date_from=date_from.isoformat() if date_from else '',date_to=date_to.isoformat() if date_to else '',
         query=query,job_id=job_id,origin='BATCH',risk_only=risk_only,risk_level=risk_level,
         application_dates=True,page=page,page_size=page_size,
-        reviewed_from=reviewed_from.isoformat() if reviewed_from else '',reviewed_to=reviewed_to.isoformat() if reviewed_to else '')
+        reviewed_from=reviewed_from.isoformat() if reviewed_from else '',reviewed_to=reviewed_to.isoformat() if reviewed_to else '',**filters)
+
+
+class HistoryFilters:
+    def __init__(self, manual_status: str='', verification_status: str='', finding_risk: str='', stage: str='',
+                 rule_ids: str='', rule_mode: str='any', blacklist_only: bool=False, risk_preset: str='',freshness: str='',sort: str='attention',risk_levels: str='',
+                 conclusion_source: str='',blacklist_status: str=''):
+        for name,value,allowed in [('manual_status',manual_status,{'','ACTIVE','UNREVIEWED','NEW_FACTS','REVOKED'}),
+            ('verification_status',verification_status,{'','PENDING','COMPLETE','HISTORY_UNKNOWN'}),('finding_risk',finding_risk,{'','HIGH','MEDIUM_HIGH','LOW'}),
+            ('stage',stage,{'','AGENT','COMPANY','OPERATOR'}),('rule_mode',rule_mode,{'any','all'}),
+            ('risk_preset',risk_preset,{'','MID_PLUS'}),('freshness',freshness,{'','CURRENT','STALE','UNVERIFIED'}),
+            ('sort',sort,{'attention','risk','reviewed_desc','reviewed_asc','application_desc','application_asc'}),
+            ('conclusion_source',conclusion_source,{'','RULE','HUMAN'}),('blacklist_status',blacklist_status,{'','HIT','NOT_HIT'})]:
+            if value not in allowed:raise HTTPException(422,f'{name}筛选值无效')
+        if any(v.strip() not in {'HIGH','MEDIUM_HIGH','LOW','NONE','UNKNOWN'} for v in risk_levels.split(',') if v.strip()):raise HTTPException(422,'综合风险筛选值无效')
+        self.values=dict(sort=sort,risk_levels=risk_levels,conclusion_source=conclusion_source,blacklist_status=blacklist_status,manual_status=manual_status,verification_status=verification_status,finding_risk=finding_risk,
+            stage=stage,rule_ids=rule_ids,rule_mode=rule_mode,blacklist_only=blacklist_only,risk_preset=risk_preset,freshness=freshness)
+
+
+def _freshness_resolver(request):
+    # A single source snapshot for every row in this query, including exports.
+    source=request.app.state.data_source
+    if hasattr(source,'read_snapshot'):records,_=source.read_snapshot()
+    else:
+        records=[]
+        for kind in BusinessType:
+            try:records.extend(source.get_all_for_analysis(kind))
+            except FileNotFoundError:pass
+    by_key={(r.business_type,r.application_no):r for r in records}
+    from card_audit.review_state import review_freshness
+    policy=request.app.state.audit_service.rule_engine.policy_snapshot()
+    version=policy['rule_set']['version']
+    def resolve(audit):
+        from card_audit.review_outcomes import flag_current_facts
+        record=by_key.get((audit.business_type,audit.application_no))
+        flag_current_facts(audit,record,policy)
+        result=review_freshness(record,audit)
+        if not audit.human_review.get('active') and audit.rule_set_version!=version and not result['needs_reaudit']:
+            result={'status':'RULES_CHANGED','needs_reaudit':True,'message':'规则或阈值已更新，保留上次审核结果。'}
+        audit.freshness=result
+        return result
+    return resolve
 
 
 @router.get('/batch-history')
 def batch_history(request:Request,business_type:BusinessType|None=None,application_status:str='',date_from:date|None=None,
     date_to:date|None=None,query:str='',job_id:str='',risk_only:bool=False,risk_level:RiskLevel|None=None,
-    page:int=Query(1,ge=1),page_size:int=Query(30,ge=1,le=200),reviewed_from:date|None=None,reviewed_to:date|None=None):
-    items,total=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,page,page_size,
-        risk_only=risk_only,risk_level=risk_level.value if risk_level else '',reviewed_from=reviewed_from,reviewed_to=reviewed_to)
-    for item in items:
-        audit=request.app.state.store.get_audit(item['audit_id'])
-        item['review_state']=history_freshness(request.app.state.data_source,item['application_no'],BusinessType(item['business_type']),audit)
-    return {'items':items,'total':total,'page':page,'page_size':page_size}
+    page:int=Query(1,ge=1),page_size:int=Query(30,ge=1,le=200),reviewed_from:date|None=None,reviewed_to:date|None=None,
+    filters:HistoryFilters=Depends()):
+    items,total,distribution,attention=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,page,page_size,
+        risk_only=risk_only,risk_level=risk_level.value if risk_level else '',reviewed_from=reviewed_from,reviewed_to=reviewed_to,
+        **filters.values,return_summary='extended',freshness_resolver=_freshness_resolver(request))
+    return {'items':items,'total':total,'distribution':distribution,'scope_total':sum(distribution.values()),'attention_counts':attention,'page':page,'page_size':page_size}
 
 
 @router.get('/batch-history/export')
 def batch_history_export(request:Request,business_type:BusinessType|None=None,application_status:str='',date_from:date|None=None,
     date_to:date|None=None,query:str='',job_id:str='',risk_only:bool=False,risk_level:RiskLevel|None=None,
-    reviewed_from:date|None=None,reviewed_to:date|None=None):
-    rows,_=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,1,1000000,
-        risk_only=risk_only,risk_level=risk_level.value if risk_level else '',reviewed_from=reviewed_from,reviewed_to=reviewed_to)
-    results=[request.app.state.store.get_audit(row['audit_id']) for row in rows]
-    return Response(export_audits(results,title='批量审核历史'),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    reviewed_from:date|None=None,reviewed_to:date|None=None,filters:HistoryFilters=Depends()):
+    results,_=_batch_audit_search(request,business_type,application_status,date_from,date_to,query,job_id,1,1000000,
+        risk_only=risk_only,risk_level=risk_level.value if risk_level else '',reviewed_from=reviewed_from,reviewed_to=reviewed_to,
+        **filters.values,results_only=True,freshness_resolver=_freshness_resolver(request))
+    return Response(export_audits(results,title='历史批量审核'),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                     headers={'Content-Disposition':'attachment; filename="batch-audit-history.xlsx"'})
 
 
@@ -126,11 +166,16 @@ def risk_export(request:Request,business_type:BusinessType|None=None,application
 def _statistics(request,business_type,date_from,date_to):
     source=request.app.state.data_source
     records=[]
-    for kind in BusinessType:
-        try:records.extend(source.get_all_for_analysis(kind))
-        except FileNotFoundError:pass
+    if hasattr(source,'read_snapshot'):
+        records,_=source.read_snapshot()
+    else:
+        for kind in BusinessType:
+            try:records.extend(source.get_all_for_analysis(kind))
+            except FileNotFoundError:pass
     # Read only latest results for aggregation, rather than loading every review version.
     audits=request.app.state.store.current_audits()
+    resolver=_freshness_resolver(request)
+    for audit in audits:resolver(audit)
     try:return build_statistics(records,audits,date_from,date_to,business_type)
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 

@@ -36,18 +36,15 @@ def test_agent_threshold_three_phones_passports_and_history_status_scope():
     result=run(now,history)['N-A01']
     assert result.status == 'HIT'
     assert result.evidence[0]['count'] == 3
-    assert {r['application_no'] for r in result.evidence[0]['related_applications']} == {'H1','H2'}
+    assert {r['application_no'] for r in result.evidence[0]['related_applications']} == {'NOW','H1','H2'}
     assert run(now,history[:1])['N-A01'].status == 'NOT_HIT'
     assert run(now,history)['N-A03'].status == 'HIT'
 
 
-def test_region_more_than_ten_companies_with_seven_day_boundary():
-    now=rec()
-    nine=[rec(f'H{i}',application_time=now.application_time-timedelta(days=7)) for i in range(9)]
-    assert run(now,nine)['N-C03'].status == 'NOT_HIT'
-    assert run(now,[*nine,rec('TENTH', application_time=now.application_time-timedelta(days=6))])['N-C03'].status == 'HIT'
-    assert run(now,[*nine,rec('OLD', application_time=now.application_time-timedelta(days=8))])['N-C03'].status == 'NOT_HIT'
-    assert run(now,[*nine,rec('FUTURE',application_time=now.application_time+timedelta(days=1))])['N-C03'].status == 'NOT_HIT'
+def test_retired_regional_rule_is_not_executed():
+    rules=run(rec(),[rec(f'H{i}') for i in range(15)])
+    assert 'N-C03' not in rules
+    assert rules['N-C04'].risk_level=='HIGH'
 
 
 def test_park_address_match_is_separate_from_exact_business_address():
@@ -61,7 +58,7 @@ def test_park_address_match_is_separate_from_exact_business_address():
 def test_phone_counts_distinct_people_not_same_person_roles():
     now=rec(agent_id='P1234567', legal_person_id='P1234567', legal_person_phone='13800000001')
     assert run(now,[rec('H',agent_id='P1234567', legal_person_id='P1234567',legal_person_phone='13800000001')])['N-A02'].status == 'NOT_HIT'
-    assert run(now,[rec('H',legal_person_id='OTHER',legal_person_phone='13800000001')])['N-A02'].status == 'HIT'
+    assert run(now,[rec('H',legal_person_id='OTHER',legal_person_phone='13800000001'),rec('H2',legal_person_id='THIRD',legal_person_phone='13800000001')])['N-A02'].status == 'HIT'
 
 
 def test_each_operator_has_independent_findings_and_reciprocal_cross_roles():
@@ -70,9 +67,9 @@ def test_each_operator_has_independent_findings_and_reciprocal_cross_roles():
         OperatorApplicant(sequence=2,name='乙',person_id='OP2',phone='13900000002')])
     other=rec('H',legal_person_id='OP2',operators=[OperatorApplicant(sequence=1,person_id='E1234567')])
     results=run(now,[other])
-    findings=results['N-O03'].stage_findings
+    findings=results['N-O06'].stage_findings
     assert [(f.subject_ref,f.status.value) for f in findings] == [('operator:1','NOT_HIT'),('operator:2','HIT')]
-    assert results['N-O03'].evidence[0]['related_applications'][0]['application_no'] == 'H'
+    assert {r['application_no'] for r in results['N-O06'].stage_findings[1].evidence[0]['related_applications']} == {'NOW','H'}
     assert all(r.status == 'NOT_APPLICABLE' for k,r in run(rec(),[]).items() if k.startswith('N-O'))
 
 
@@ -103,7 +100,7 @@ def test_cross_company_identity_required_for_reciprocal_roles():
     current=rec(unified_social_credit_code='',operator_request_state='REQUESTED',
         operators=[OperatorApplicant(sequence=1,person_id='OP1')])
     other=rec('H',legal_person_id='OP1',operators=[OperatorApplicant(sequence=1,person_id='E1234567')])
-    assert run(current,[other])['N-O03'].status=='NOT_EVALUATED'
+    assert run(current,[other])['N-O06'].status=='NOT_EVALUATED'
 
 
 def test_exact_address_does_not_merge_distinct_building_numbers():

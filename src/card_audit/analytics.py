@@ -35,11 +35,13 @@ def build_statistics(records,audits,date_from=None,date_to=None,business_type=No
         overview.append(dict(business_type=kind.value,label=LABELS[kind.value],applications=len(rows),
             completed=complete,success=sum(r.application_status in {'已处理','制卡中'} for r in rows),
             completion_rate=100*complete/len(rows) if rows else 0,
-            high_risk=len(high),audited=len(reviewed),unaudited=len(rows)-len(reviewed),
+            high_risk=len(high),computed_high_risk=sum((getattr(a,'computed_risk_level',None) or a.risk_level)=='HIGH' for _,a in reviewed),
+            human_reviewed=sum(getattr(a,'human_review',{}).get('active',False) for _,a in reviewed),
+            new_facts=sum(getattr(a,'human_review',{}).get('new_facts',False) for _,a in reviewed),audited=len(reviewed),unaudited=len(rows)-len(reviewed),
             audit_coverage_rate=100*len(reviewed)/len(rows) if rows else 0,
             unverified=sum(has_unverified_checks(a) for _,a in reviewed),
-            reaudit_required=sum(review_freshness(r,a)['needs_reaudit'] for r,a in reviewed),
-            high_risk_needs_reaudit=sum(review_freshness(r,a)['needs_reaudit'] for r,a in high),
+            reaudit_required=sum((getattr(a,'freshness',{}) or review_freshness(r,a))['needs_reaudit'] for r,a in reviewed),
+            high_risk_needs_reaudit=sum((getattr(a,'freshness',{}) or review_freshness(r,a))['needs_reaudit'] for r,a in high),
             daily_average=round(len(rows)/days,2) if days else 0,days=days,
             date_from=min(dates).isoformat() if dates else None,date_to=max(dates).isoformat() if dates else None))
     selected=[r for r in volume if (business_type is None or r.business_type==business_type)
@@ -71,9 +73,9 @@ def build_statistics(records,audits,date_from=None,date_to=None,business_type=No
         filters={'date_from':start.isoformat(),'date_to':end.isoformat(),'business_type':business_type.value if business_type else None},
         totals={'applications':len(selected),'success':sum(r.application_status in {'已处理','制卡中'} for r in selected)},
         review_coverage={key:sum(row[key] for row in overview) for key in
-            ['applications','audited','unaudited','unverified','reaudit_required','high_risk_needs_reaudit']},
+            ['applications','audited','unaudited','unverified','reaudit_required','high_risk_needs_reaudit','human_reviewed','new_facts','computed_high_risk']},
         definitions={'volume_statuses':sorted(VOLUME_STATUSES),'success_statuses':['已处理','制卡中'],
-            'high_risk':'全量六种状态申请单关联跨单笔、批量的最新完成审核；每单一次，数据变化保留上次结果并标记待复核',
+            'high_risk':'全量六种状态申请单，跨实时和批量取每单最新完成审核，优先采用有效人工结论；出现新事实保留人工结论并提示',
             'review_coverage':'已审核含尚有未核验项目的完成结果；未审核、未核验和数据待复核分别统计',
             'daily_average':'各业务实际申请数据首日至末日（含零申请日）',
             'overview':'全量业务数据；趋势和地图使用独立筛选条件'},generated_at=datetime.now(timezone(timedelta(hours=8))).isoformat())

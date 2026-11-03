@@ -35,7 +35,7 @@ def workbook_bytes(headers,rows,title='结果'):
 
 def export_audits(audits,title='风险申请单'):
     headers=['申请单编号','业务类型','申请单状态','申请时间','公司名称','统一社会信用代码','风险等级','当前方式审核序号',
-             '审核时间','经办人意见','公司意见','操作员意见','总体审核意见','审核ID','审核方式','批次编号']
+             '审核时间','经办人意见','公司意见','操作员意见','总体审核意见','审核ID','审核方式','批次编号','规则初判等级','人工复核状态','人工认定','复核人员','复核时间','人工复核意见','出现新事实','资料核验状态','规则版本','策略快照ID','命中高风险规则数','命中中风险规则数','命中低风险规则数','待核验项数','黑名单命中','关联申请单（含当前单）']
     rows=[]
     for a in audits:
         opinions={s.stage.value:s.opinion for s in a.stage_results}
@@ -46,8 +46,31 @@ def export_audits(audits,title='风险申请单'):
             a.application_time.isoformat(sep=' ') if a.application_time else '',a.company_name,a.unified_social_credit_code,
             RISK_LABELS[a.risk_level.value],a.origin_sequence,a.created_at.astimezone(ZoneInfo('Asia/Shanghai')).isoformat(),
             opinions.get('AGENT',''),opinions.get('COMPANY',''),opinions.get('OPERATOR',''),a.summary.risk_summary,a.audit_id,
-            '批量审核' if a.origin=='BATCH' else '单笔审核',a.job_id])
-    return workbook_bytes(headers,rows,title)
+            '历史批量审核' if a.origin=='BATCH' else '实时辅助审核',a.job_id,
+            RISK_LABELS[(a.computed_risk_level or a.risk_level).value],
+            '已人工复核' if a.human_review.get('active') else '已撤销' if a.human_review else '未人工复核',
+            a.human_review.get('decision',''),a.human_review.get('reviewer',''),a.human_review.get('created_at',''),
+            a.human_review.get('comment',''),'是' if a.human_review.get('new_facts') else '否',
+            '历史核验情况待确认' if a.verification_status=='HISTORY_UNKNOWN' else '待核验' if a.verification_status=='PENDING' else '已完成',a.rule_set_version,a.policy_snapshot_id,
+            a.risk_counts.get('HIGH',0),a.risk_counts.get('MEDIUM_HIGH',0),a.risk_counts.get('LOW',0),a.risk_counts.get('pending',0),
+            '是' if any(r.source=='RISK_LIST' and r.status=='HIT' for r in a.rule_results) else '否',
+            '; '.join(sorted({str(row['application_no']) for r in a.rule_results if r.status=='HIT' for e in r.evidence for row in e.get('related_applications',[])}))])
+    data=workbook_bytes(headers,rows,title)
+    book=load_workbook(io.BytesIO(data));sheet=book.create_sheet('规则命中明细')
+    sheet.append(['申请单编号','业务类型','审核ID','规则编号','规则名称','审核阶段','对应人员','规则初判等级','去重计数','三级阈值','资料缺失','关联申请单（当前单标注）'])
+    for a in audits:
+        for rule in a.rule_results:
+            for f in rule.stage_findings or [rule]:
+                if f.status!='HIT':continue
+                evidence=next((e for e in f.evidence if 'count' in e),{})
+                sheet.append([safe_cell(v) for v in [a.application_no,LABELS[a.business_type.value],a.audit_id,
+                    rule.rule_id,rule.rule_name,str(getattr(f,'stage','')),getattr(f,'subject_ref',''),
+                    RISK_LABELS[f.risk_level.value],evidence.get('count',''),str(evidence.get('thresholds',{})),
+                    '是' if evidence.get('incomplete') else '否',
+                    '; '.join(str(row['application_no'])+('（当前申请单）' if row.get('is_current') else '') for row in evidence.get('related_applications',[]))]])
+    sheet.freeze_panes='A2';sheet.auto_filter.ref=sheet.dimensions
+    for col in sheet.columns:sheet.column_dimensions[col[0].column_letter].width=23
+    stream=io.BytesIO();book.save(stream);book.close();return stream.getvalue()
 
 
 def read_risk_upload(filename,content):

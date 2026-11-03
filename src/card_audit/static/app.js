@@ -1,4 +1,7 @@
 const state = {
+  view: 'single',
+  syncAvailable: false,
+  liveSync: false,
   audit: null,
   history: [],
   historyPage: 1,
@@ -48,9 +51,9 @@ function riskText(level) {
   return ({
     HIGH: "高风险",
     MEDIUM_HIGH: "中风险",
-    LOW: "低风险提醒",
+    LOW: "低风险",
     NONE: "无明显风险",
-    UNKNOWN: "未核验或信息不足",
+    UNKNOWN: "未定级",
   })[level] || level || "未核验或信息不足";
 }
 
@@ -84,21 +87,25 @@ function formatDate(value) {
 }
 
 function setView(view) {
+  state.view=view;
   $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
   $$(".view").forEach((item) => item.classList.remove("active"));
   $(`#${view}View`).classList.add("active");
-  $("#pageTitle").textContent = ({ single: "单笔审核", batch: "批量审核", rules: "规则清单", riskList: "风险名单", businessStats: "业务分析" })[view];
+  $("#pageTitle").textContent = ({ single: "实时辅助审核", batch: "历史批量审核", rules: "规则清单", riskList: "风险名单", businessStats: "业务分析", settings: "设置" })[view];
   window.scrollTo(0,0);
   if (view === "batch") { loadBatchApplications(); loadBatchWorkspace(); }
   if (view === "rules") loadRules();
   if (view === "riskList") renderRiskList();
   if (view === "businessStats") renderBusinessStats();
+  if (view === "settings") loadDataSync();
 }
 
 async function loadHealth() {
   try {
     const data = await api("/api/health");
     const source = data.data_source;
+    state.syncAvailable=Boolean(data.sync_available);state.liveSync=Boolean(data.live_sync);
+    $('#refreshSource').textContent=state.liveSync?'数据对齐设置':'重新导入业务表';
     $("#versionText").textContent = `版本 ${data.version}`;
     $("#sourceDot").className = `status-dot ${source.available ? "ok" : "error"}`;
     $("#sourceStatus").textContent = source.available ? "数据源已连接" : "数据源未连接";
@@ -124,7 +131,7 @@ async function loadHistory() {
     state.history = data.items;
     $("#historyCount").textContent = `${data.total} 条`;
     $("#statHistory").textContent = data.total;
-    list.innerHTML = data.items.length ? data.items.map(item => historyItemHtml(item,'SINGLE',state.audit?.audit_id)).join('') : '<div class="empty-list">暂无匹配的单笔审核记录。</div>';
+    list.innerHTML = data.items.length ? data.items.map(item => historyItemHtml(item,'SINGLE',state.audit?.audit_id)).join('') : '<div class="empty-list">暂无匹配的实时辅助审核记录。</div>';
     $('#historyPager').innerHTML = historyPagerHtml(state.historyPage,data.total,30,'single');
     $$('#historyList [data-audit-id]').forEach(item => item.addEventListener('click',() => selectHistory(item.dataset.auditId)));
     $$('[data-single-page]').forEach(button => button.addEventListener('click',() => {state.historyPage=Number(button.dataset.singlePage);loadHistory();}));
@@ -142,7 +149,7 @@ async function selectHistory(auditId) {
   try {
     const detail = await api(`/api/audits/${encodeURIComponent(auditId)}`);
     if (sequence !== singleDetailSequence) return;
-    if (detail.result.origin !== 'SINGLE') return toast('请在批量审核历史中查看该记录');
+    if (detail.result.origin !== 'SINGLE') return toast('请在历史批量审核历史中查看该记录');
     state.audit = detail.result;
     $("#applicationNoInput").value = state.audit.application_no;
     $("#singleBusinessType").value = state.audit.business_type || "NEW";
@@ -191,24 +198,27 @@ function renderAuditResult(result, decisions = [], reviewState = null) {
   $("#detailMeta").innerHTML = [result.application_status,businessTypeText(result.business_type),`申请 ${formatDate(result.application_time)}`,`审核 ${formatDate(result.created_at)}`].map(v => `<span>${escapeHtml(v)}</span>`).join("") + '<select id="auditVersionSelect" aria-label="选择历史审核版本"></select>';
   $("#auditVersionSelect").addEventListener("change",e => selectHistory(e.target.value));
   $("#auditResult").innerHTML = reviewStateNotice(reviewState) + auditContentHtml(result,decisions,true);
+  bindRiskSelector("#decisionSelect");
   $("#saveDecision").addEventListener("click",saveDecision);
   loadAuditVersions(result);
 }
 
 async function saveDecision() {
   if (!state.audit) return;
+  if (!$("#decisionSelect").value) return toast("请选择人工复核风险等级");
   try {
     await api(`/api/audits/${state.audit.audit_id}/decision`, {
       method: "POST",
-      body: JSON.stringify({ decision: $("#decisionSelect").value, comment: $("#decisionComment").value, reviewer: "海关审核人员" }),
+      body: JSON.stringify({ decision: $("#decisionSelect").value, comment: $("#decisionComment").value, reviewer: $("#decisionReviewer").value.trim() || "海关审核人员" }),
     });
-    toast("人工审核结论已保存"); await selectHistory(state.audit.audit_id);
+    toast("人工审核结论已保存"); await selectHistory(state.audit.audit_id); await loadHistory();
   } catch (error) {
     toast(error.message);
   }
 }
 
 async function refreshSource() {
+  if(state.liveSync){setView('settings');return;}
   const button = $("#refreshSource");
   button.disabled = true;
   try {
@@ -450,6 +460,7 @@ function bindEvents() {
   $("#assistantClose").addEventListener("click",() => setAssistantOpen(false));
   $$('[data-assistant-business]').forEach(button => button.addEventListener('click',() => setAssistantBusinessType(button.dataset.assistantBusiness)));
   $("#assistantForm").addEventListener("submit",runAssistantAudit);
+  bindSettingsEvents();
   document.addEventListener("keydown",event => {if(event.key==="Escape" && $("#assistantPanel").classList.contains("open"))setAssistantOpen(false);});
 }
 

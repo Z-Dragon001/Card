@@ -24,11 +24,11 @@ def test_rules_changes_and_repeated_audits_persist_with_count(tmp_path):
     with client_for(tmp_path) as client:
         first=client.post('/api/audits/single',json={'application_no':'N1'}).json()
         assert first['audit_count']==1
-        assert first['risk_level']=='HIGH'
+        assert first['risk_level']=='LOW'
         assert [s['stage'] for s in first['stage_results']]==['AGENT','COMPANY','OPERATOR']
         assert first['stage_results'][2]['applicable'] is False
         assert all(r['rule_id'].startswith(('N-A','B-A')) for r in first['stage_results'][0]['rule_results'])
-        changed=client.patch('/api/rules/N-A01',json={'priority':'LOW'})
+        changed=client.patch('/api/rules/N-A01',json={'threshold':{'low':3,'medium':6,'high':12}})
         assert changed.status_code==200
         again=client.post('/api/audits/single',json={'application_no':'N1'}).json()
         assert again['audit_count']==2
@@ -60,9 +60,25 @@ def test_filtered_batch_shared_audits_and_risk_export(tmp_path):
         assert any('意见' in str(v) for v in next(book.active.values))
 
 
+def test_batch_job_history_paginates_without_losing_older_batches(tmp_path):
+    from datetime import UTC, datetime, timedelta
+    from card_audit.models import BatchJob
+    with client_for(tmp_path) as client:
+        store=client.app.state.store
+        for i in range(5):
+            timestamp=datetime(2026,9,1,tzinfo=UTC)+timedelta(minutes=i)
+            store.save_batch(BatchJob(job_id=f'job-{i}',status='COMPLETED',total=1,
+                created_at=timestamp,updated_at=timestamp))
+        first=client.get('/api/audit-jobs',params={'limit':2,'page':1}).json()
+        third=client.get('/api/audit-jobs',params={'limit':2,'page':3}).json()
+        assert first['total']==5 and first['page']==1
+        assert [job['job_id'] for job in first['items']]==['job-4','job-3']
+        assert third['total']==5 and [job['job_id'] for job in third['items']]==['job-0']
+
+
 def test_batch_history_includes_clear_results_and_keeps_each_job_snapshot(tmp_path):
     with client_for(tmp_path,count=2) as client:
-        for rule_id in ['N-C01','N-C02','N-C04']:
+        for rule_id in ['N-C01','N-C02','N-C04','N-C07']:
             assert client.patch('/api/rules/'+rule_id,json={'enabled':False}).status_code==200
         payload={'business_type':'NEW','include_llm_summary':False}
         first_job=client.post('/api/audits/batch',json=payload).json()['job_id']
@@ -80,7 +96,7 @@ def test_batch_history_includes_clear_results_and_keeps_each_job_snapshot(tmp_pa
         latest=client.get('/api/batch-history').json()
         assert latest['total']==2
         assert {row['job_id'] for row in latest['items']}=={second_job}
-        assert {row['risk_level'] for row in latest['items']}=={'HIGH'}
+        assert {row['risk_level'] for row in latest['items']}=={'LOW'}
         assert {row['audit_number'] for row in latest['items']}=={2}
         old=client.get('/api/batch-history',params={'job_id':first_job}).json()
         assert {row['audit_id'] for row in old['items']}==first_ids
@@ -100,10 +116,10 @@ def test_batch_history_includes_clear_results_and_keeps_each_job_snapshot(tmp_pa
         assert exported.status_code==200
         book=load_workbook(BytesIO(exported.content))
         assert book.active.max_row==3
-        assert book.active.title=='批量审核历史'
+        assert book.active.title=='历史批量审核'
         headers=list(next(book.active.values))
         values=list(book.active.values)[1:]
-        assert all(row[headers.index('审核方式')]=='批量审核' for row in values)
+        assert all(row[headers.index('审核方式')]=='历史批量审核' for row in values)
         assert all(str(row[headers.index('审核时间')]).endswith('+08:00') for row in values)
         risks=client.get('/api/batch-risks',params={'job_id':first_job}).json()
         assert risks['total']==0
@@ -132,7 +148,7 @@ def test_blacklist_gate_rule_and_overall_disabled(tmp_path):
         audit=client.post('/api/audits/single',json={'application_no':'N1'}).json()
         assert audit['stage_results'][0]['rule_results'][0]['rule_id']=='B-A01'
         assert audit['stage_results'][0]['rule_results'][0]['status']=='HIT'
-        assert client.patch('/api/rules/B-A01',json={'priority':'LOW'}).status_code==422
+        assert client.patch('/api/rules/B-A01',json={'threshold':{'low':3,'medium':6,'high':12}}).status_code==422
         client.patch('/api/risk-lists/USER/settings',json={'enabled':False})
         audit=client.post('/api/audits/single',json={'application_no':'N1'}).json()
         assert audit['stage_results'][0]['rule_results'][0]['status']=='NOT_HIT'

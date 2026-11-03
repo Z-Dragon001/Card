@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     data_source_type: Literal["spider", "excel", "database", "customs_api"] = "spider"
     spider_data_dir: Path = Path("spider_data")
     spider_db_path: Path = Path("data/spider_business.db")
+    crawler_dir: Path = Path("spider")
     excel_path: Path = Path("data/applications.xlsx")
     new_excel_path: Path | None = None
     cancel_excel_path: Path | None = None
