@@ -52,7 +52,7 @@
 .card-audit-stage .card-audit-rule-list { margin-top: 8px !important; }
 .card-audit-stage-pass { margin-top: 8px !important; padding: 7px 8px !important; border-radius: 7px !important; color: #166c43 !important; background: #e9f7ef !important; font-size: 9px !important; text-align: center !important; }
 .card-audit-rule-list { display: grid !important; gap: 7px !important; }
-.card-audit-rule-list section { padding: 8px 9px !important; border: 0 !important; border-radius: 8px !important; background: #f5f7fa !important; }
+.card-audit-rule-list > section { padding: 8px 9px !important; border: 0 !important; border-radius: 8px !important; background: #f5f7fa !important; }
 .card-audit-rule-list header { display: flex !important; justify-content: space-between !important; gap: 7px !important; padding: 0 !important; background: none !important; }
 .card-audit-rule-list b { color: #304258 !important; font-size: 10px !important; }
 .card-audit-rule-list em { flex: 0 0 auto !important; font-size: 9px !important; font-style: normal !important; font-weight: 800 !important; }
@@ -79,4 +79,39 @@
 .card-audit-form button { border: 0 !important; border-radius: 9px !important; color: #fff !important; background: #175cd3 !important; font-size: 12px !important; font-weight: 800 !important; cursor: pointer !important; }
 .card-audit-form button:disabled { opacity: .55 !important; cursor: wait !important; }
 .card-audit-note { margin: 0 !important; padding: 0 12px 10px !important; color: #8a96a5 !important; background: #fff !important; font-size: 9px !important; text-align: center !important; }
+#card-audit-extension-root .card-audit-message.bot { width: 100% !important; max-width: 100% !important; min-width: 0 !important; }
+#card-audit-extension-root .card-audit-stage-list, #card-audit-extension-root .card-audit-rule-list { grid-template-columns: minmax(0, 1fr) !important; }
+#card-audit-extension-root .card-audit-stage { min-width: 0 !important; }
+#card-audit-extension-root .card-audit-rule-detail { min-width: 0 !important; margin: 0 !important; border: 1px solid #dce5ef !important; border-radius: 8px !important; background: #fff !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary { display: flex !important; flex-wrap: wrap !important; justify-content: flex-end !important; gap: 6px !important; padding: 9px !important; list-style: none !important; cursor: pointer !important; background: #f1f5fa !important; border-radius: 8px !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary::-webkit-details-marker { display: none !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary:hover { background: #eaf2fd !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary:focus-visible, #card-audit-extension-root .card-audit-table-scroll:focus-visible { outline: 2px solid #175cd3 !important; outline-offset: -2px !important; }
+#card-audit-extension-root .card-audit-rule-heading { display: flex !important; align-items: flex-start !important; justify-content: space-between !important; gap: 8px !important; width: 100% !important; }
+#card-audit-extension-root .card-audit-detail-toggle { display: inline-flex !important; align-items: center !important; gap: 6px !important; color: #175cd3 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-detail-toggle i { width: 6px !important; height: 6px !important; border-right: 1px solid currentColor !important; border-bottom: 1px solid currentColor !important; transform: rotate(45deg) !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary .when-open, #card-audit-extension-root .card-audit-rule-detail[open] > summary .when-closed { display: none !important; }
+#card-audit-extension-root .card-audit-rule-detail[open] > summary .when-open { display: inline !important; }
+#card-audit-extension-root .card-audit-rule-detail[open] > summary i { transform: rotate(225deg) !important; }
+#card-audit-extension-root .card-audit-rule-body { padding: 0 9px 10px !important; }
+#card-audit-extension-root .card-audit-enterprise-section { margin-top: 12px !important; padding-top: 10px !important; border-top: 1px solid #e2e8f0 !important; }
+#card-audit-extension-root .card-audit-enterprise-section > header { align-items: center !important; margin-bottom: 8px !important; }
+#card-audit-extension-root .card-audit-enterprise-section h4 { margin: 0 !important; color: #1d3653 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-enterprise-section > header > span { color: #657286 !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-table-scroll { max-width: 100% !important; max-height: 320px !important; overflow: auto !important; border: 1px solid #dce5ef !important; border-radius: 5px !important; }
+#card-audit-extension-root .card-audit-registration { display: flex !important; gap: 20px !important; width: max-content !important; min-width: 100% !important; margin: 0 !important; padding: 9px !important; }
+#card-audit-extension-root .card-audit-registration > div { display: flex !important; flex-direction: column !important; gap: 5px !important; white-space: nowrap !important; }
+#card-audit-extension-root .card-audit-registration dt { color: #657286 !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-registration dd { margin: 0 !important; color: #1d3653 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-table-scroll table { width: 100% !important; margin: 0 !important; border-collapse: separate !important; border-spacing: 0 !important; table-layout: auto !important; font-size: 11px !important; text-align: left !important; }
+#card-audit-extension-root .card-audit-table-scroll caption { padding: 6px 9px !important; color: #657286 !important; text-align: left !important; white-space: nowrap !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-table-scroll th, #card-audit-extension-root .card-audit-table-scroll td { padding: 8px 10px !important; border: 0 !important; border-bottom: 1px solid #e5ebf3 !important; vertical-align: top !important; line-height: 1.65 !important; color: #263d59 !important; }
+#card-audit-extension-root .card-audit-table-scroll th { position: sticky !important; top: 0 !important; background: #edf3fa !important; white-space: nowrap !important; font-weight: 600 !important; }
+#card-audit-extension-root .card-audit-table-scroll td { background: #fff !important; }
+#card-audit-extension-root .card-audit-table-scroll tr:nth-child(even) td { background: #f8faff !important; }
+#card-audit-extension-root .card-audit-table-scroll .text { min-width: 140px !important; max-width: 240px !important; overflow-wrap: anywhere !important; }
+#card-audit-extension-root .card-audit-table-scroll .nowrap { min-width: 110px !important; white-space: nowrap !important; }
+#card-audit-extension-root .card-audit-table-scroll .amount { min-width: 130px !important; white-space: nowrap !important; text-align: right !important; font-variant-numeric: tabular-nums !important; }
+#card-audit-extension-root .card-audit-incomplete { color: #a15c00 !important; }
+#card-audit-extension-root .card-audit-scroll-hint { color: #78869a !important; font-size: 9px !important; }
 @media (max-width: 600px) { #card-audit-extension-root { right: 10px !important; bottom: 10px !important; } .card-audit-launcher { min-width: 54px !important; width: 54px !important; padding: 0 !important; } .card-audit-launcher span { display: none !important; } .card-audit-panel { width: calc(100vw - 20px) !important; height: calc(100vh - 86px) !important; } }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "制卡审核助手",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "在中国电子口岸业务页面显示本地制卡审核助手。",
   "permissions": [],
   "host_permissions": [

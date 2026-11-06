@@ -29,10 +29,36 @@
     const text = String(value || "");
     return text.length >= 7 ? `${text.slice(0, 3)}****${text.slice(-4)}` : text;
   };
+  const fieldValue = (value) => value == null || String(value).trim() === '' ? '未提供' : value;
+  const renderEnterprise = (evidence) => {
+    const registration = evidence.registration || {};
+    const checkStatus = (part) => part.complete ? (part.hit ? '发现风险' : '已核验') : '未完成核验';
+    const notice = (part) => part.complete ? '' : `<p class="card-audit-incomplete">未完成核验：${escapeHtml(part.message || '部分资料尚未获取')}</p>`;
+    const fieldClass = (key) => ['Amount', 'Biaodi'].includes(key) ? 'amount'
+      : ['AddDate', 'Liandate', 'Publicdate', 'Anno', 'Executeno'].includes(key) ? 'nowrap' : 'text';
+    const sections = [
+      ['经营异常', evidence.abnormal, [['AddReason', '列入原因'], ['AddDate', '列入日期'], ['DecisionOffice', '作出决定机关']]],
+      ['失信核查', evidence.dishonest, [['Anno', '案号'], ['Liandate', '立案日期'], ['Executegov', '执行法院'], ['Executestatus', '履行情况'], ['ActionRemark', '失信行为'], ['Amount', '涉案金额（元）'], ['Publicdate', '发布日期'], ['Executeno', '执行依据文号']]],
+      ['被执行人核查', evidence.enforcement, [['Anno', '案号'], ['Liandate', '立案时间'], ['ExecuteGov', '执行法院'], ['Biaodi', '执行标的（元）'], ['SuspectedApplicant', '申请执行人']]],
+    ];
+    return `<div class="card-audit-enterprise"><p class="card-audit-check-time">企查查核验时间：${escapeHtml(evidence.queried_at ? new Date(evidence.queried_at).toLocaleString('zh-CN') : '未执行')} · 本次审核证据</p>
+      <section class="card-audit-enterprise-section"><header><h4>公司登记状态</h4><span>${checkStatus(registration)}</span></header>
+        <div class="card-audit-table-scroll" role="region" aria-label="公司登记信息" tabindex="0"><dl class="card-audit-registration">${[['公司名称', registration.company_name], ['统一社会信用代码', registration.credit_code], ['登记状态', registration.status]].map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(fieldValue(value))}</dd></div>`).join('')}</dl></div>${notice(registration)}</section>
+      ${sections.map(([title, rawPart, fields]) => {
+        const part = rawPart || {};
+        const rows = part.records || [];
+        return `<section class="card-audit-enterprise-section"><header><h4>${title}</h4><span>${checkStatus(part)}${rows.length ? ` · ${rows.length} 条` : ''}</span></header>${notice(part)}
+          ${rows.length ? `<div class="card-audit-table-scroll" role="region" aria-label="${title}记录" tabindex="0"><table><caption>${title}明细（本次审核快照）</caption><thead><tr>${fields.map(([key, label]) => `<th scope="col" class="${fieldClass(key)}">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${fields.map(([key]) => `<td class="${fieldClass(key)}">${escapeHtml(fieldValue(row[key]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="card-audit-scroll-hint">左右滚动查看全部字段</p>`
+            : `<p>${part.complete ? (title === '经营异常' ? '未发现尚未移出的经营异常记录' : '未发现相关记录') : '暂无已确认记录，不能据此认定无风险'}</p>`}</section>`;
+      }).join('')}</div>`;
+  };
   const renderTrace = (trace) => {
+    if (!trace) return '';
+    if (trace.evidence_type === 'enterprise_risk') return renderEnterprise(trace);
     if (trace.blacklist_matches) return `<details class="card-audit-trace"><summary>命中名单 ${trace.blacklist_matches.length} 条</summary>${trace.blacklist_matches.map(r => `<p><b>${escapeHtml(r.subject)}</b> · ${escapeHtml(r.reason || '未填写原因')}</p>`).join('')}</details>`;
     if (trace.related_applications) return `<details class="card-audit-trace"><summary>关联业务记录 ${trace.related_count} 张 · 去重计数 ${trace.count} · 不含本申请单</summary><div class="card-audit-trace-list">${trace.related_applications.map(r => `<article><strong>${escapeHtml(r.application_no)} · ${escapeHtml(r.company_name)}</strong><small>${escapeHtml(r.unified_social_credit_code)} · ${escapeHtml(r.application_status)}</small><p>${escapeHtml(r.company_address)}</p><p>经办人：${escapeHtml(r.agent_name)} ${escapeHtml(r.agent_id)} ${escapeHtml(r.agent_phone)}</p><p>法人：${escapeHtml(r.legal_person_name)} ${escapeHtml(r.legal_person_id)} ${escapeHtml(r.legal_person_phone)}</p><p>操作员：${(r.operators || []).map(o => `${escapeHtml(o.name)} ${escapeHtml(o.person_id)} ${escapeHtml(o.phone)}`).join('；')}</p></article>`).join('')}</div></details>`;
-    const related = trace?.related_subjects || [];
+    if (!Array.isArray(trace.related_subjects)) return '';
+    const related = trace.related_subjects;
     const phone = trace?.trigger?.phone || "";
     const applications = new Set(related.map((item) => item.application_no).filter(Boolean)).size;
     return `<section class="card-audit-trace"><header><strong>关联业务记录</strong><span>${related.length} 条 · ${applications} 张申请单</span></header><div class="card-audit-trace-trigger">触发号码：${escapeHtml(maskPhone(phone))}</div><div class="card-audit-trace-list">${related.map((item) => `<article><span class="${item.relation === "CURRENT" ? "current" : "history"}">${item.relation === "CURRENT" ? "当前申请" : "历史关联"}</span><strong>${escapeHtml(item.name || "未识别人员")}</strong><small>${escapeHtml(item.role || "人员")} · ${escapeHtml(item.application_no || "未提供")}</small><p>${escapeHtml(item.company_name || "公司名称未提供")}</p></article>`).join("") || "<em>暂无关联记录</em>"}</div></section>`;
@@ -200,7 +226,7 @@
     const attentionRules = stageRules.filter(isAttentionStatus);
     const rules = attentionRules.length
       ? `<div class="card-audit-rule-list">${attentionRules.map((item) => `
-          <section><header><b>${escapeHtml(item.rule_id)} · ${escapeHtml(item.subject_role ? `${item.rule_name}（${item.subject_role}）` : item.rule_name)}</b><em class="status-${escapeHtml(item.status)}">${escapeHtml(statusText(item.status))}</em></header><p>${escapeHtml(item.summary)}</p>${(item.evidence || []).map(renderTrace).join("")}</section>`).join("")}</div>`
+          <details class="card-audit-rule-detail" data-rule-id="${escapeHtml(item.rule_id)}"><summary><span class="card-audit-rule-heading"><b>${escapeHtml(item.rule_id)} · ${escapeHtml(item.subject_role ? `${item.rule_name}（${item.subject_role}）` : item.rule_name)}</b><em class="status-${escapeHtml(item.status)}">${escapeHtml(statusText(item.status))}</em></span><span class="card-audit-detail-toggle"><span class="when-closed">详情</span><span class="when-open">收起</span><i aria-hidden="true"></i></span></summary><div class="card-audit-rule-body"><p>${escapeHtml(item.summary)}</p>${(item.evidence || []).map(renderTrace).join("")}</div></details>`).join("")}</div>`
       : `<div class="card-audit-stage-pass">${stage.applicable === false ? escapeHtml(stage.applicability_reason || "本阶段不适用。") : stageRules.length ? `本阶段 ${stageRules.length} 项规则均已通过。` : "本阶段暂无适用规则。"}</div>`;
     return `
       <section class="card-audit-stage">
