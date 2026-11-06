@@ -5,7 +5,8 @@ from datetime import date,datetime,timedelta
 import hashlib
 import json
 
-from .models import BUSINESSES,STATUSES,HOT_STATUSES,WARM_STATUSES,FINAL_STATUSES,SourceError,FilterMismatch,LoginRequired,today_cn
+from .models import (BUSINESSES,STATUSES,HOT_STATUSES,WARM_STATUSES,TERMINAL_STATUSES,CARD_COMPLETED_STATUSES,
+    SourceError,FilterMismatch,LoginRequired,today_cn)
 from .store import iso,utcnow
 
 CURSOR_KEYS={'page','seen','raw_seen','first_signature','total','verify','replays','signatures','verify_page'}
@@ -40,10 +41,14 @@ class SyncEngine:
                 self.store.fence(c,self.epoch)
                 for task in c.execute("SELECT * FROM sync_items WHERE state!='RUNNING' AND last_success_at IS NOT NULL").fetchall():
                     payload=json.loads(task['payload_json'])
-                    if task['kind']=='LIST':seconds=self.interval(payload.get('scope_kind','BASE'))
+                    if task['kind']=='LIST':
+                        scope_kind=payload.get('scope_kind','BASE')
+                        # 历史分区只爬一次；设置变更不得把它重新排队。
+                        if scope_kind=='BASE':continue
+                        seconds=self.interval(scope_kind)
                     else:
                         record=c.execute('SELECT status FROM applications WHERE business_type=? AND application_no=?',(payload['business_type'],payload['application_no'])).fetchone()
-                        seconds=settings.final_detail_interval_seconds if record and record[0] in FINAL_STATUSES else settings.active_detail_interval_seconds
+                        seconds=settings.final_detail_interval_seconds if record and record[0] in TERMINAL_STATUSES else settings.active_detail_interval_seconds
                     due=datetime.fromisoformat(task['last_success_at'])+timedelta(seconds=seconds)
                     c.execute("UPDATE sync_items SET due_at=?,state='PENDING' WHERE id=?",(iso(due),task['id']))
         # Seed recent/live work every day; only add a bounded number of historical days per tick.
@@ -79,7 +84,7 @@ class SyncEngine:
             placeholders=','.join('?' for _ in settings.business_types)
             rows=c.execute(f"SELECT business_type,application_no,status FROM applications a WHERE business_type IN ({placeholders}) AND NOT EXISTS (SELECT 1 FROM sync_items t WHERE t.task_key='DETAIL:'||a.business_type||':'||a.application_no) LIMIT 200",settings.business_types).fetchall()
             for row in rows:
-                for kind,priority in [('DETAIL',15),('OPERATORS',16),('FACE',25)]+([('FINISH',17)] if row['status'] in FINAL_STATUSES else []):
+                for kind,priority in [('DETAIL',15),('OPERATORS',16),('FACE',25)]+([('FINISH',17)] if row['status'] in CARD_COMPLETED_STATUSES else []):
                     self.store.enqueue(f'{kind}:{row[0]}:{row[1]}',kind,{'business_type':row[0],'application_no':row[1]},priority,connection=c)
 
     def step(self):
@@ -90,7 +95,10 @@ class SyncEngine:
         if not task:return False
         payload=task['payload'];settings=self.store.settings()
         expired_recent=payload.get('scope_kind')=='RECENT' and payload['day']<max(settings.start_date or today_cn(),today_cn()-timedelta(days=settings.recent_days-1)).isoformat()
-        if expired_recent or payload['business_type'] not in settings.business_types or (payload.get('status') and payload['status'] not in settings.statuses):
+        # 退单已归终态：不再按 WARM 周期重扫，残留的旧分区直接结项。
+        stale_status=bool(payload.get('status')) and (payload['status'] not in settings.statuses or
+            (payload.get('scope_kind')=='WARM' and payload['status'] in TERMINAL_STATUSES))
+        if expired_recent or payload['business_type'] not in settings.business_types or stale_status:
             self.store.complete(task['id'],self.epoch);return True
         self.settings=settings
         try:
@@ -155,7 +163,8 @@ class SyncEngine:
                 c.execute("UPDATE sync_partitions SET state='COMPLETE',last_success_at=?,error='',row_count=? WHERE id=?",(iso(),len(set(p.get('seen',[]))),p['partition_id']))
                 clean={k:v for k,v in p.items() if k not in CURSOR_KEYS}
                 self.store.update_task(task['id'],clean,self.epoch,connection=c)
-                self.store.complete(task['id'],self.epoch,self.interval(p['scope_kind']),connection=c)
+                # 历史按日分区一次爬完即终态，不再每 history_interval 重扫。
+                self.store.complete(task['id'],self.epoch,None if p['scope_kind']=='BASE' else self.interval(p['scope_kind']),connection=c)
             return
         if page_number>=self.settings.max_pages and p.get('raw_seen',0)+len(page.rows)<page.total:
             raise SourceError('达到分页上限，当前范围未完成；请提高分页上限或缩小范围')
@@ -186,10 +195,11 @@ class SyncEngine:
             self.repository.apply(result.fields,p['business_type'],task['kind'],self.epoch,seq,quality=result.quality,connection=c)
             if task['kind']=='CHECK':
                 status=result.fields.get('申请单状态')
-                if status in FINAL_STATUSES:
+                # 只有已处理/强制办结存在办结资料；退单不能排 FINISH，否则会永久重试。
+                if status in CARD_COMPLETED_STATUSES:
                     self.store.enqueue(f'FINISH:{p["business_type"]}:{p["application_no"]}','FINISH',p,17,connection=c,refresh=True)
-                interval=self.settings.final_detail_interval_seconds if status in FINAL_STATUSES else self.settings.hot_interval_seconds if status in HOT_STATUSES else self.settings.warm_interval_seconds
-            else:interval=self.settings.final_detail_interval_seconds if record.application_status in FINAL_STATUSES else self.settings.active_detail_interval_seconds
+                interval=self.settings.final_detail_interval_seconds if status in TERMINAL_STATUSES else self.settings.hot_interval_seconds if status in HOT_STATUSES else self.settings.warm_interval_seconds
+            else:interval=self.settings.final_detail_interval_seconds if record.application_status in TERMINAL_STATUSES else self.settings.active_detail_interval_seconds
             self.store.complete(task['id'],self.epoch,interval,connection=c)
 
     def request_reconcile(self):

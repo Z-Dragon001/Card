@@ -6,7 +6,7 @@ import uuid
 from card_audit.models import ApplicationRecord
 from card_audit.normalization import identifier
 from card_audit.review_state import application_fingerprint
-from .models import BUSINESSES,STATUSES,FINAL_STATUSES
+from .models import BUSINESSES,STATUSES,CARD_COMPLETED_STATUSES
 from .normalization import normalize_fields
 from .store import SyncStore,iso
 
@@ -91,7 +91,7 @@ class BusinessRepository:
             c.execute('UPDATE business_state SET revision=revision+1,reference_revision=reference_revision+1,updated_at=? WHERE id=1',(now,))
         if component=='LIST' and quality=='COMPLETE':
             # Persist work before acknowledging this list page. No failed component is treated as complete.
-            for kind,priority in [('DETAIL',15),('OPERATORS',16),('FACE',25)]+([('FINISH',17)] if record.application_status in FINAL_STATUSES else []):
+            for kind,priority in [('DETAIL',15),('OPERATORS',16),('FACE',25)]+([('FINISH',17)] if record.application_status in CARD_COMPLETED_STATUSES else []):
                 self.store.enqueue(f'{kind}:{business_type}:{no}',kind,{'business_type':business_type,'application_no':no},priority,
                                    connection=c,refresh=changed or quality_changed)
         return changed

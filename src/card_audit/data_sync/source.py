@@ -9,7 +9,7 @@ from datetime import datetime,UTC
 from email.utils import parsedate_to_datetime
 from math import isfinite
 
-from .models import BUSINESSES,STATUSES,FINAL_STATUSES,Component,ListPage,SourceError,LoginRequired,FilterMismatch
+from .models import BUSINESSES,STATUSES,CARD_COMPLETED_STATUSES,Component,ListPage,SourceError,LoginRequired,FilterMismatch
 from .browser_scripts import QUERY_PAGE_JS,BUSINESS_API_JS
 
 
@@ -178,7 +178,7 @@ class CrawlerSource:
             for item in operators:item['卡号']=cards.get(item['证件号码'],'')
             return Component({'申请单编号':no,'操作员_JSON':json.dumps(operators,ensure_ascii=False),'操作员数量':len(operators)})
         if kind=='FINISH':
-            if record.application_status not in FINAL_STATUSES:return Component({'申请单编号':no},'NOT_APPLICABLE')
+            if record.application_status not in CARD_COMPLETED_STATUSES:return Component({'申请单编号':no},'NOT_APPLICABLE')
             data=self._api('initFinishPage2',no,'applyInfo')
             info=data['applyInfo']
             if not isinstance(info,dict) or not any(value is not None and value!='' and value!=[] for value in info.values()):

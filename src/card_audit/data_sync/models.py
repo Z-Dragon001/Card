@@ -11,8 +11,12 @@ BUSINESSES={'NEW':'新办','REPLACE':'补办','CANCEL':'注销','CHANGE':'变更
 STATUSES={'已提交':'apply','受理中':'accept','制卡中':'docard','需提供介质':'nocard',
           '暂存':'temp','导入中':'imp','已处理':'ok','退单':'reject','强制办结':'pass'}
 HOT_STATUSES=('已提交','受理中','制卡中')
-WARM_STATUSES=('需提供介质','暂存','导入中','退单')
-FINAL_STATUSES=('已处理','强制办结')
+# 流转中：状态仍可能变化，需要周期性重扫。
+WARM_STATUSES=('需提供介质','暂存','导入中')
+# 终态：状态不再流转。退单后重新提交会生成新的申请单号，原单永久保持退单。
+TERMINAL_STATUSES=('已处理','强制办结','退单')
+# 办结终态：只有这些状态存在"办结资料"(initFinishPage2)。
+CARD_COMPLETED_STATUSES=('已处理','强制办结')
 
 
 def today_cn():

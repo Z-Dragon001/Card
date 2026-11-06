@@ -1,7 +1,7 @@
 from datetime import datetime,UTC
 
 from card_audit.models import AuditStage,RiskLevel,RuleResult,RuleStageFinding,RuleStatus
-from .models import FINAL_STATUSES,HOT_STATUSES
+from .models import TERMINAL_STATUSES,HOT_STATUSES
 
 
 def too_old(value,seconds):
@@ -19,8 +19,9 @@ def sync_metadata(row,settings,status,reference_version='',live_enabled=False):
           'status_checked_at':row['status_checked_at'],'detail_checked_at':row['detail_checked_at'],
           'last_seen_at':row['last_seen_at'],'component_checked_at':json.loads(row['component_checked_json'] or '{}'),
           'reference_version':str(reference_version),'live_enabled':live_enabled}
-    detail_age=max(300,2*(settings.final_detail_interval_seconds if status in FINAL_STATUSES else settings.active_detail_interval_seconds))
-    status_age=max(300,2*(settings.final_detail_interval_seconds if status in FINAL_STATUSES else settings.hot_interval_seconds if status in HOT_STATUSES else settings.warm_interval_seconds))
+    # 终态(含退单)不再流转：复审与详情时长统一按终态间隔计算。
+    detail_age=max(300,2*(settings.final_detail_interval_seconds if status in TERMINAL_STATUSES else settings.active_detail_interval_seconds))
+    status_age=max(300,2*(settings.final_detail_interval_seconds if status in TERMINAL_STATUSES else settings.hot_interval_seconds if status in HOT_STATUSES else settings.warm_interval_seconds))
     meta['expired_components']=[kind for kind in ('DETAIL','OPERATORS') if meta['quality'].get(kind)=='COMPLETE'
         and too_old(meta['detail_checked_at'] if kind=='DETAIL' else meta['component_checked_at'].get(kind),detail_age)]
     meta['status_max_age_seconds']=status_age
