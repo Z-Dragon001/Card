@@ -46,7 +46,8 @@ def test_single_and_batch_audit_api(workbook_path, tmp_path):
         assert applications.status_code == 200
         assert applications.json()["total"] == 3
         assert single.status_code == 200
-        assert len(single.json()["rule_results"]) == 19
+        assert len(single.json()["rule_results"]) == 20
+        assert next(r for r in single.json()['rule_results'] if r['rule_id']=='N-C08')['status']=='NOT_EVALUATED'
         assert single.json()["business_type"] == "NEW"
         assert all(item["model_analysis"] for item in single.json()["rule_results"])
         assert [item["stage"] for item in single.json()["stage_results"]] == [
@@ -83,7 +84,7 @@ def test_full_new_audit_populates_three_real_stages(workbook_path, tmp_path):
         assert response.status_code == 200
         result = response.json()
         assert result["audit_scope"] == "full_new_application"
-        assert len(result["rule_results"]) == 19
+        assert len(result["rule_results"]) == 20
         by_rule = {item["rule_id"]: item for item in result["rule_results"]}
         assert by_rule["N-O01"]["status"] == "NOT_HIT"
         assert by_rule["N-O01"]["evidence"][0]["count"] == 2
@@ -158,7 +159,7 @@ def test_model_analysis_runs_once_per_rule_before_summary(workbook_path, tmp_pat
 
     assert response.status_code == 200
     assert events == ["B-A01","N-A01","N-A02","N-A03",
-        "B-C01","B-C02","B-C03","N-C01","N-C02","N-C04","N-C05","N-C06","N-C07",
+        "B-C01","B-C02","B-C03","N-C01","N-C02","N-C04","N-C05","N-C06","N-C07","N-C08",
         "B-O01","N-O01","N-O04","N-O05","N-O06","N-O07","SUMMARY"]
 
 

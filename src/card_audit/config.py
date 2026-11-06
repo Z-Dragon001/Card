@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     enterprise_cache_db_path: Path = Path("data/enterprise_cache.db")
     enterprise_cache_ttl_days: int = Field(default=30, ge=1, le=365)
     enterprise_api_code: str = "410"
+
+    qcc_api_key: SecretStr = SecretStr("")
+    qcc_secret_key: SecretStr = SecretStr("")
+    qcc_timeout_seconds: float = Field(default=20, ge=1, le=120)
+    qcc_max_pages: int = Field(default=100, ge=1, le=1000)
 
     batch_max_workers: int = Field(default=2, ge=1, le=8)
     batch_max_records: int = Field(default=5000, ge=1, le=100_000)

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=20261102.15" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261106.3" />
     <link rel="stylesheet" href="/assets/workspace.css?v=20261102.2" />
   </head>
   <body>
@@ -34,7 +34,7 @@
       </aside>
 
       <main id="mainContent" tabindex="-1">
-        <header class="topbar">
+        <header id="pageHeader" class="topbar hidden">
           <div>
             <p class="eyebrow">制卡业务 / 审核工作台</p>
             <h1 id="pageTitle">实时辅助审核</h1>
@@ -44,7 +44,7 @@
           </div>
         </header>
 
-        <section id="singleView" class="view active">
+        <section id="singleView" class="view active" aria-label="实时辅助审核">
           <div class="stats" id="stats">
             <article><span>数据总量</span><strong id="statTotal">—</strong><small>当前业务数据源</small></article>
             <article><span>实时审核记录</span><strong id="statHistory">0</strong><small>仅实时审核结果，按申请单去重</small></article>
@@ -291,9 +291,9 @@
     <dialog id="auditDetailDialog" class="audit-dialog"><div class="dialog-head"><h2>申请单审核详情</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><div id="modalAuditContent"></div></dialog>
     <dialog id="bulkReviewDialog" class="edit-dialog"><div class="dialog-head"><h2>人工复核所选申请</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p class="muted-note">结论按申请单保存，在两种审核方式和后续批次中沿用；撤销操作也保留记录。</p><ul id="bulkReviewApplications" class="bulk-review-applications"></ul><label>人工结论<select id="bulkReviewDecision"><option>无异常</option><option>低风险</option><option>中风险</option><option>高风险</option><option>撤销人工结论</option></select></label><label>复核人员<input id="bulkReviewReviewer" value="海关审核人员"/></label><label>复核说明<textarea id="bulkReviewComment" placeholder="填写核对结果或撤销原因"></textarea></label><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="saveBulkReview" type="button" class="primary-button">保存所选申请的人工结论</button></div></dialog>
     <dialog id="batchConfirmDialog" class="edit-dialog"><div class="dialog-head"><h2>确认开始历史批量审核</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p id="batchConfirmText"></p><p class="muted-note">逐笔执行当前已启用规则，结果保存在独立审核库。</p><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="confirmStartBatch" type="button" class="primary-button">确定开始</button></div></dialog>
-    <script src="/assets/management.js?v=20261102.13" defer></script>
+    <script src="/assets/management.js?v=20261106.3" defer></script>
     <script src="/assets/charts.js?v=20261102.6" defer></script>
     <script src="/assets/settings.js?v=20261102.1" defer></script>
-    <script src="/assets/app.js?v=20261102.5" defer></script>
+    <script src="/assets/app.js?v=20261106.2" defer></script>
   </body>
 </html>

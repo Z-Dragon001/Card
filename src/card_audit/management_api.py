@@ -176,7 +176,8 @@ def _statistics(request,business_type,date_from,date_to):
     audits=request.app.state.store.current_audits()
     resolver=_freshness_resolver(request)
     for audit in audits:resolver(audit)
-    try:return build_statistics(records,audits,date_from,date_to,business_type)
+    profiles=request.app.state.enterprise_profiles.profiles()
+    try:return build_statistics(records,audits,date_from,date_to,business_type,profiles)
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 

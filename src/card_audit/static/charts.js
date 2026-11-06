@@ -2,22 +2,15 @@
 let statisticsData = null, trendMode = 'time', statisticsSequence = 0, hubeiMap = null;
 const chartColors = ['#175cd3','#0b9488','#d98b23','#8b62c7'];
 
-// Demonstration only: never include these values in real analytics or reports.
-const industryExampleData = [
-  {name:'林业',cards:86}, {name:'畜牧业',cards:72}, {name:'农业',cards:64},
-  {name:'制造业',cards:51}, {name:'贸易与服务',cards:39}, {name:'其他',cards:28},
-];
-
-function industryDemoHtml(data) {
-  const rows = data.filter(row => Number.isFinite(row.cards) && row.cards >= 0);
-  if (!rows.length) return '<div class="chart-empty">暂无模拟行业数据</div>';
-  const total = rows.reduce((sum,row) => sum + row.cards, 0);
-  const max = Math.max(1, ...rows.map(row => row.cards));
-  const items = rows.map((row,index) => {
-    const percent = total ? (row.cards / total * 100).toFixed(1) : '0.0';
-    return `<div class="industry-row" role="listitem"><span class="industry-name"><em>${String(index+1).padStart(2,'0')}</em>${escapeHtml(row.name)}</span><span class="industry-track" aria-hidden="true"><i style="width:${row.cards/max*100}%"></i></span><span class="industry-value"><b>${row.cards} 张</b><small>${percent}%</small></span></div>`;
-  }).join('');
-  return `<div class="industry-chart-main"><div class="industry-chart-heading"><span>行业分布</span><span>模拟制卡量 / 占比</span></div><div class="industry-list" role="list" aria-label="模拟各行业制卡数量">${items}</div></div><aside class="industry-demo-overview"><span>模拟制卡总量</span><strong>${total} <small>张</small></strong><div class="industry-overview-divider"></div><p>示例覆盖 <b>${rows.length}</b> 个行业</p><small>数值与真实业务无关</small></aside>`;
+function industryChartHtml(data) {
+  const coverage=data.industry_coverage||{}, total=Number(coverage.applications)||0;
+  const rows=data.industries||[], unknown=Number(coverage.unknown_applications)||0;
+  const max=Math.max(1,...rows.map(r=>r.applications),unknown);
+  const rowHtml=(r,missing=false)=>`<tr class="${missing?'industry-unknown':''}"><th scope="row">${escapeHtml(r.name)}</th><td><div class="industry-count"><b>${Number(r.applications)} 单</b><small>${(total ? r.applications/total*100 : 0).toFixed(2)}%</small></div><div class="industry-bar" aria-hidden="true"><i style="width:${r.applications/max*100}%"></i></div></td><td>${Number(r.companies)||0} 家</td><td>${missing ? '—' : Number(r.success)||0}</td></tr>`;
+  const empty=!total ? '<div class="chart-empty">当前筛选范围内暂无业务申请</div>' : !rows.length ? '<p class="industry-empty-note">暂无已保存的行业资料。企业审核获取资料后会自动纳入统计。</p>' : '';
+  return `<div class="industry-analysis-chart"><div class="industry-chart-main">${empty}${total ? `<div class="industry-table-scroll"><table class="industry-table"><caption class="sr-only">按国标行业统计申请单数、企业数和成功办理数</caption><thead><tr><th>国标行业门类</th><th>申请量 / 占比</th><th>企业数</th><th>成功办理（单）</th></tr></thead><tbody>${rows.map(r=>rowHtml(r)).join('')}${unknown ? rowHtml({name:'行业待补齐',applications:unknown,companies:coverage.unknown_companies},true) : ''}</tbody></table></div>` : ''}</div>
+    <aside class="industry-coverage"><h3>行业资料覆盖</h3><strong>${(Number(coverage.coverage_rate)||0).toFixed(2)}<small>%</small></strong><dl><div><dt>已识别</dt><dd>${Number(coverage.known_applications)||0} 单</dd></div><div><dt>待补齐</dt><dd>${unknown} 单</dd></div><div><dt>范围内企业</dt><dd>${Number(coverage.companies)||0} 家</dd></div></dl><p>占比以当前筛选的 ${total} 单申请为分母，包含行业待补齐申请。</p>${coverage.missing_code_applications ? `<p>其中 ${Number(coverage.missing_code_applications)} 单缺少信用代码，未计入企业数。</p>` : ''}${coverage.refresh_pending_applications ? `<p>${Number(coverage.refresh_pending_applications)} 单使用的企业资料最近一次核验未全部完成。</p>` : ''}</aside></div>
+    <p class="industry-source-note">行业来自审核时保存的企查查资料，使用最近一次成功获取的国标分类；企业按信用代码去重。此页面只读取本地数据。${coverage.latest_fetched_at ? `最近采集：${escapeHtml(formatDate(coverage.latest_fetched_at))}。` : ''}</p>`;
 }
 
 function statsFilters() {
@@ -84,9 +77,10 @@ async function renderBusinessStats() {
     $('#statsReviewCoverage').innerHTML=`<span>已审核 <b>${coverage.audited}</b> / ${coverage.applications}</span><span>未审核 <b>${coverage.unaudited}</b></span><span>有未核验项 <b>${coverage.unverified}</b></span><small>实时与批量合并去重；已人工复核 <b>${coverage.human_reviewed || 0}</b> 张，出现新事实 <b>${coverage.new_facts || 0}</b> 张；未审核不视为无明显风险。</small>`;
     $('#statsDateFrom').value=data.filters.date_from;$('#statsDateTo').value=data.filters.date_to;
     $$('[data-trend-mode]').forEach(b => b.classList.toggle('active',b.dataset.trendMode===trendMode));
-    if(trendMode==='region')await renderRegionChart(data,sequence);else if(trendMode==='time') $('#businessTrendChart').innerHTML=renderTimeChart(data);
+    if(trendMode==='region')await renderRegionChart(data,sequence);
+    else $('#businessTrendChart').innerHTML=trendMode==='industry' ? industryChartHtml(data) : renderTimeChart(data);
     const download=$('#downloadStatsPdf');download.classList.add('hidden');
-  } catch(error) {if(sequence===statisticsSequence) toast(error.message);}
+  } catch(error) {if(sequence===statisticsSequence) {$('#businessTrendChart').innerHTML=`<div class="chart-empty">${escapeHtml(error.message)}</div>`;toast(error.message);}}
 }
 
 async function generateStatsSummary() {
@@ -103,18 +97,14 @@ async function generateStatsSummary() {
 
 function bindChartsEvents() {
   $('#statsBusinessType').addEventListener('change',renderBusinessStats);$('#refreshStats').addEventListener('click',renderBusinessStats);
+  $('#statsDateFrom').addEventListener('change',renderBusinessStats);$('#statsDateTo').addEventListener('change',renderBusinessStats);
   $('#generateStatsSummary').addEventListener('click',generateStatsSummary);
   $$('[data-trend-mode]').forEach(button => button.addEventListener('click',() => {
     trendMode=button.dataset.trendMode;
     $$('[data-trend-mode]').forEach(b => b.classList.toggle('active',b.dataset.trendMode===trendMode));
-    $('#trendFilters').hidden=trendMode==='industry';
-    $('#trendSubtitle').textContent=trendMode==='industry'?'按企业经营范围归类，展示行业制卡数量':'成功办理量：已处理 + 制卡中';
-    if (trendMode==='industry') {
-      ++statisticsSequence;
-      $('#businessTrendChart').innerHTML=`<span class="industry-demo-badge">模拟数据</span><div class="industry-analysis-chart">${industryDemoHtml(industryExampleData)}</div><p class="industry-demo-note">仅供演示，尚未接入企查查行业数据，不计入智能统计摘要。行业分类和制卡统计口径待实际接入后确定。</p>`;
-    } else {
-      $('#businessTrendChart').innerHTML='<div class="chart-empty">正在加载业务数据…</div>';
-      renderBusinessStats();
-    }
+    $('#trendFilters').hidden=false;
+    $('#trendSubtitle').textContent=trendMode==='industry'?'按国标行业统计申请单，支持申请时间和业务类型筛选':'成功办理量：已处理 + 制卡中';
+    $('#businessTrendChart').innerHTML='<div class="chart-empty">正在加载业务数据…</div>';
+    renderBusinessStats();
   }));
 }

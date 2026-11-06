@@ -7,6 +7,14 @@ import pytest
 from openpyxl import Workbook
 
 
+@pytest.fixture(autouse=True)
+def no_paid_qcc_credentials_in_tests(monkeypatch, tmp_path):
+    # Explicit fake constructor credentials still work with MockTransport.
+    monkeypatch.setenv('CARD_AUDIT_QCC_API_KEY', '')
+    monkeypatch.setenv('CARD_AUDIT_QCC_SECRET_KEY', '')
+    monkeypatch.setenv('CARD_AUDIT_ENTERPRISE_CACHE_DB_PATH', str(tmp_path / 'isolated_enterprise.db'))
+
+
 HEADERS = [
     "申请单编号",
     "统一社会信用代码",

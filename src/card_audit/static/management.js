@@ -57,8 +57,32 @@ function stageOpinionText(stage) {
   return stage.opinion;
 }
 
+function enterpriseEvidenceHtml(e) {
+  const registration=e.registration || {};
+  const status=part => part.complete ? (part.hit ? '发现风险' : '已核验') : '未完成核验';
+  const notice=part => !part.complete ? `<p class="incomplete-evidence-note">未完成核验：${escapeHtml(part.message || '部分资料尚未获取')}</p>` : '';
+  const fieldClass=key => ['Amount','Biaodi'].includes(key) ? 'enterprise-cell-amount'
+    : ['AddDate','Liandate','Publicdate'].includes(key) ? 'enterprise-cell-date'
+    : ['Anno','Executeno'].includes(key) ? 'enterprise-cell-case' : 'enterprise-cell-text';
+  const fieldValue=value => value == null || String(value).trim()==='' ? '未提供' : value;
+  const sections=[
+    ['经营异常',e.abnormal,[['AddReason','列入原因'],['AddDate','列入日期'],['DecisionOffice','作出决定机关']]],
+    ['失信核查',e.dishonest,[['Anno','案号'],['Liandate','立案日期'],['Executegov','执行法院'],['Executestatus','履行情况'],['ActionRemark','失信行为'],['Amount','涉案金额（元）'],['Publicdate','发布日期'],['Executeno','执行依据文号']]],
+    ['被执行人核查',e.enforcement,[['Anno','案号'],['Liandate','立案时间'],['ExecuteGov','执行法院'],['Biaodi','执行标的（元）'],['SuspectedApplicant','申请执行人']]],
+  ];
+  return `<div class="enterprise-evidence"><p class="enterprise-check-time">企查查核验时间：${escapeHtml(e.queried_at ? formatDate(e.queried_at) : '未执行')} · 以下为本次审核证据</p>
+    <section class="enterprise-evidence-section"><div class="enterprise-section-head"><h4>公司登记状态</h4><span>${status(registration)}</span></div>
+      <div class="enterprise-registration-scroll" role="region" aria-label="公司登记信息" tabindex="0"><dl class="enterprise-registration">${[['公司名称',registration.company_name],['统一社会信用代码',registration.credit_code],['登记状态',registration.status]].map(([name,value])=>`<div><dt>${name}</dt><dd>${escapeHtml(value || '未核验')}</dd></div>`).join('')}</dl></div>${notice(registration)}</section>
+    ${sections.map(([title,part,fields])=>{part=part||{complete:false};const rows=part.records||[];
+      return `<section class="enterprise-evidence-section"><div class="enterprise-section-head"><h4>${title}</h4><span>${status(part)}${rows.length ? ` · ${rows.length} 条` : ''}</span></div>${notice(part)}
+        ${rows.length ? `<div class="enterprise-table-scroll" role="region" aria-label="${title}记录" tabindex="0"><table class="enterprise-record-table"><caption class="sr-only">${title}明细（本次审核快照）</caption><thead><tr>${fields.map(([key,label])=>`<th scope="col" class="${fieldClass(key)}">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${fields.map(([key])=>`<td class="${fieldClass(key)}">${escapeHtml(fieldValue(row[key]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+        : `<p class="enterprise-empty">${part.complete ? (title==='经营异常' ? '未发现尚未移出的经营异常记录' : '未发现相关记录') : '暂无已确认记录，不能据此认定无风险'}</p>`}</section>`;
+    }).join('')}</div>`;
+}
+
 function ruleEvidenceHtml(item) {
   return (item.evidence || []).map(e => {
+    if (e.evidence_type === 'enterprise_risk') return enterpriseEvidenceHtml(e);
     if (e.blacklist_matches) return `<section class="rule-evidence"><div class="table-scroll"><table class="associated-table"><caption class="sr-only">命中名单明细</caption><thead><tr><th>名单主体</th><th>识别号</th><th>纳入原因</th></tr></thead><tbody>${e.blacklist_matches.map(r => `<tr><td>${escapeHtml(r.subject)}</td><td>${escapeHtml(r.identifier)}</td><td>${escapeHtml(r.reason || '未填写')}</td></tr>`).join('')}</tbody></table></div></section>`;
     if (!e.related_applications) return '';
     const rows = e.related_applications;
@@ -95,7 +119,7 @@ function reviewStateNotice(reviewState) {
 }
 
 function bindRiskSelector(selector) {
-  const select = $(selector);
+  const select = typeof selector === 'string' ? $(selector) : selector;
   if (!select) return;
   select.addEventListener('change', () => {
     const badge = select.closest('.risk-selector');
@@ -107,15 +131,19 @@ function bindRiskSelector(selector) {
   });
 }
 
+function riskSelectorHtml(result, selectId, label, compact = false) {
+  const safeRisk = ['HIGH','MEDIUM_HIGH','LOW','NONE','UNKNOWN'].includes(result.risk_level) ? result.risk_level : 'UNKNOWN';
+  const revokeRisk = ['HIGH','MEDIUM_HIGH','LOW','NONE','UNKNOWN'].includes(result.computed_risk_level) ? result.computed_risk_level : 'UNKNOWN';
+  return `<label class="risk-indicator risk-${safeRisk} risk-selector${compact ? ' compact' : ''}" title="点击更改风险等级"><i aria-hidden="true"></i><span class="risk-selector-text" aria-hidden="true">${escapeHtml(riskText(safeRisk))}</span><small class="risk-selector-pending" aria-hidden="true">未保存</small><span class="risk-selector-chevron" aria-hidden="true"></span><select${selectId ? ` id="${escapeHtml(selectId)}"` : ''} aria-label="${escapeHtml(label)}" data-revoke-risk="${revokeRisk}"><option value="" selected disabled>${escapeHtml(riskText(safeRisk))}</option><option value="无异常">无明显风险</option><option>低风险</option><option>中风险</option><option>高风险</option>${result.human_review?.active ? '<option>撤销人工结论</option>' : ''}</select></label>`;
+}
+
 function auditContentHtml(result, decisions = [], editable = false, prefix = '') {
   const hits = result.rule_results.filter(r => r.status === 'HIT').length;
   const source = result.origin === 'BATCH' ? '批量' : '单笔';
   const selectId = prefix ? `${prefix}DecisionSelect` : 'decisionSelect';
   const commentId = prefix ? `${prefix}DecisionComment` : 'decisionComment';
   const buttonId = prefix ? `${prefix}SaveDecision` : 'saveDecision';
-  const safeRisk = ['HIGH','MEDIUM_HIGH','LOW','NONE','UNKNOWN'].includes(result.risk_level) ? result.risk_level : 'UNKNOWN';
-  const revokeRisk = ['HIGH','MEDIUM_HIGH','LOW','NONE','UNKNOWN'].includes(result.computed_risk_level) ? result.computed_risk_level : 'UNKNOWN';
-  const decisionSelect = editable ? `<label class="risk-indicator risk-${safeRisk} risk-selector" title="点击更改风险等级"><i aria-hidden="true"></i><span class="risk-selector-text" aria-hidden="true">${escapeHtml(riskText(safeRisk))}</span><small class="risk-selector-pending" aria-hidden="true">未保存</small><span class="risk-selector-chevron" aria-hidden="true"></span><select id="${selectId}" aria-label="${source}审核综合风险等级，选择后保存人工结论" data-revoke-risk="${revokeRisk}"><option value="" selected disabled>${escapeHtml(riskText(safeRisk))}</option><option value="无异常">无明显风险</option><option>低风险</option><option>中风险</option><option>高风险</option>${result.human_review?.active ? '<option>撤销人工结论</option>' : ''}</select></label>` : riskIndicator(result.risk_level);
+  const decisionSelect = editable ? riskSelectorHtml(result,selectId,`${source}审核综合风险等级，选择后保存人工结论`) : riskIndicator(result.risk_level);
   const decisionHtml = editable ? `<div class="decision-box"><input id="${prefix ? `${prefix}DecisionReviewer` : 'decisionReviewer'}" class="reviewer-input" aria-label="复核人员" value="海关审核人员"/><input id="${commentId}" placeholder="填写人工审核意见（可选）"/><button id="${buttonId}" class="primary-button">保存人工结论</button></div>` : '';
   const context=result.sync_context,meta=result.application_snapshot?.sync_metadata || {};
   const syncInfo=context?.live_enabled ? `<div class="audit-sync-context"><span>审核时数据版本 ${escapeHtml(result.reference_version || '—')}</span><span>状态核对 ${escapeHtml(meta.status_checked_at?formatDate(meta.status_checked_at):'待核对')}</span><span>详情核对 ${escapeHtml(meta.detail_checked_at?formatDate(meta.detail_checked_at):'待补齐')}</span><span>历史范围 ${escapeHtml(context.history_start_date || '未配置')} 至 ${escapeHtml(context.history_end_date || '—')} · ${context.reference_coverage_complete?'已对齐':'尚有资料待核验'}</span></div>` : '';
@@ -150,7 +178,8 @@ async function openAuditDetail(auditId, expectedOrigin = '') {
 function renderRuleCard(rule) {
   const draft = ruleDrafts.get(rule.id) || rule.threshold;
   const fixedDescription = {'B-C02':'该企业在黑名单中。','B-C03':'该地区在黑名单中。'}[rule.id] || '该用户在黑名单中。';
-  const description = `<p class="rule-card-description">${escapeHtml(rule.fixed_risk ? fixedDescription : rule.description)}</p>`;
+  const external=rule.executor==='enterprise_risk';
+  const description = `<p class="rule-card-description">${escapeHtml(rule.fixed_risk && !external ? fixedDescription : rule.description)}</p>`;
   let parameters;
   let actions;
 
@@ -161,7 +190,7 @@ function renderRuleCard(rule) {
     actions = `<div class="rule-card-actions editable-rule-actions"><div><button class="text-button" data-reset-threshold="${rule.id}">恢复默认</button><button class="secondary-button rule-save-button" data-save-threshold="${rule.id}" ${ruleSavePending.has(rule.id)?'disabled':''}>保存</button></div></div>`;
   } else if (rule.fixed_risk) {
     parameters = `<section class="rule-parameter-row fixed-rule-parameters" aria-label="${escapeHtml(rule.name)}风险等级">${riskIndicator('HIGH',true)}</section>`;
-    actions = `<div class="rule-card-actions fixed-rule-actions"><small>由风险名单自动判定</small></div>`;
+    actions = `<div class="rule-card-actions fixed-rule-actions"><small>${external ? '审核时查询企查查，任一风险命中' : '由风险名单自动判定'}</small></div>`;
   } else {
     parameters = `<section class="rule-parameter-row pending-rule-parameters"><span>规则功能待完善</span></section>`;
     actions = `<div class="rule-card-actions fixed-rule-actions"><small>当前暂不参与审核</small></div>`;
@@ -179,13 +208,19 @@ async function loadRules() {
     const data = await api('/api/rules'); state.rules = data.rules;
     const newRules = state.rules.filter(r => r.business_types.includes('NEW'));
     const cancelRules = state.rules.filter(r => r.business_types.includes('CANCEL'));
+    const replaceRules = state.rules.filter(r => r.business_types.includes('REPLACE'));
+    const changeRules = state.rules.filter(r => r.business_types.includes('CHANGE'));
     const newStages = ['AGENT','COMPANY','OPERATOR'].map((stage,i) => {
       const rules = newRules.filter(r => r.stage === stage);
       return `<section class="rule-group"><div class="rule-group-title"><h3><span class="stage-number">0${i+1}</span> ${['经办人审核','公司审核','操作员审核'][i]}</h3><span>${rules.filter(r => r.enabled).length} / ${rules.length} 项启用</span></div><div class="rule-group-grid rule-count-${rules.length}">${rules.map(renderRuleCard).join('')}</div></section>`;
     }).join('');
     const cancelPending = !cancelRules.some(r => r.implemented);
+    const pendingPanel = (type,label,rules) => `<section id="rulesBusiness${type}" class="rule-business-panel" data-rule-business-panel="${type}" aria-labelledby="rulesHeading${type}" ${state.ruleBusinessType === type ? '' : 'hidden'}>
+      <header class="rule-business-heading"><div><h2 id="rulesHeading${type}">${label}业务</h2><p>${label}业务审核规则尚未实现，当前不能依据规则形成审核结论。</p></div><span class="rule-business-status pending">规则待完善</span></header>
+      ${rules.length ? `<div class="rule-group-grid rule-count-${rules.length}">${rules.map(rule => renderRuleCard({...rule,enabled:false,implemented:false,fixed_risk:false})).join('')}</div>` : `<div class="rules-empty-state"><div class="rules-empty-icon" aria-hidden="true">规</div><strong>暂无${label}审核规则</strong><p>规则和审核逻辑将在业务要求明确后补充。</p></div>`}
+    </section>`;
     $('#rulesGrid').innerHTML = `<div class="rule-business-toolbar">
-      <nav class="rule-business-switch" aria-label="业务规则分类">${[['NEW','新办业务',newRules],['CANCEL','注销业务',cancelRules]].map(([type,label,rules]) => `<button type="button" class="rule-business-button ${state.ruleBusinessType === type ? 'active' : ''}" data-rules-business="${type}" aria-controls="rulesBusiness${type}" aria-pressed="${state.ruleBusinessType === type}">${label}<span>${rules.length} 项</span></button>`).join('')}</nav>
+      <nav class="rule-business-switch" aria-label="业务规则分类">${[['NEW','新办业务',newRules],['REPLACE','补办业务',replaceRules],['CANCEL','注销业务',cancelRules],['CHANGE','变更业务',changeRules]].map(([type,label,rules]) => `<button type="button" class="rule-business-button ${state.ruleBusinessType === type ? 'active' : ''}" data-rules-business="${type}" aria-controls="rulesBusiness${type}" aria-pressed="${state.ruleBusinessType === type}">${label}<span>${rules.length} 项</span></button>`).join('')}</nav>
       <div class="rules-version">规则版本 ${escapeHtml(data.version)}<small>阈值保存后用于下一次审核；运行中的批次沿用创建时的规则</small></div>
     </div>
     <section id="rulesBusinessNEW" class="rule-business-panel" data-rule-business-panel="NEW" aria-labelledby="newRulesHeading" ${state.ruleBusinessType === 'NEW' ? '' : 'hidden'}>
@@ -197,7 +232,8 @@ async function loadRules() {
       <h3 class="sr-only">注销审核规则</h3>
       <div class="rule-group-grid rule-count-${cancelRules.length}">${cancelRules.map(renderRuleCard).join('')}</div>
     </section>
-    <div class="muted-note">补办与变更已支持数据查询和统计，审核规则待补充。</div>`;
+    ${pendingPanel('REPLACE','补办',replaceRules)}
+    ${pendingPanel('CHANGE','变更',changeRules)}`;
     $$('[data-rules-business]').forEach(button => button.addEventListener('click', () => {
       state.ruleBusinessType = button.dataset.rulesBusiness;
       $$('[data-rules-business]').forEach(tab => {
@@ -466,10 +502,10 @@ async function selectBatchHistory(auditId) {
 async function saveBatchDecision() {
   if (!state.batchAudit) return;
   if (!$('#batchDecisionSelect').value) return toast('请选择人工复核风险等级');
-  const auditId=state.batchAudit.audit_id;
+  const reviewed=state.batchAudit, auditId=reviewed.audit_id;
   try {
     await api(`/api/audits/${encodeURIComponent(auditId)}/decision`,{method:'POST',body:JSON.stringify({decision:$('#batchDecisionSelect').value,comment:$('#batchDecisionComment').value,reviewer:$('#batchDecisionReviewer').value.trim() || '海关审核人员'})});
-    toast('人工审核结论已保存');await Promise.all([loadBatchResults(),loadHistory()]);if(state.batchAudit?.audit_id===auditId && $('#auditDetailDialog').open)await selectBatchHistory(auditId);
+    toast('人工审核结论已保存');await Promise.all([loadBatchResults(),loadHistory(),refreshAssistantReviews(reviewed)]);if(state.batchAudit?.audit_id===auditId && $('#auditDetailDialog').open)await selectBatchHistory(auditId);
   } catch(error) {toast(error.message);}
 }
 

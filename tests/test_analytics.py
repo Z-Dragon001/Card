@@ -25,6 +25,41 @@ def test_statistics_six_status_denominator_success_and_districts():
     assert len(stats['overview'])==4
 
 
+def test_industry_local_profiles_unique_applications_companies_and_filters():
+    company='914201000000000001'
+    rows=[rec('A',unified_social_credit_code=company),rec('A',unified_social_credit_code=company),
+          rec('B',unified_social_credit_code=company.lower(),application_status='制卡中'),
+          rec('C',unified_social_credit_code=company,business_type=BusinessType.CANCEL),
+          rec('U',unified_social_credit_code='914201000000000002'),
+          rec('EMPTY',unified_social_credit_code=''),
+          rec('EXCLUDED',unified_social_credit_code=company,application_status='暂存'),
+          rec('OLD',unified_social_credit_code=company,application_time=datetime(2025,9,1))]
+    profiles={company:{'industry_code':'M','industry_name':'科学研究和技术服务业',
+                       'profile_fetched_at':'2026-09-11T00:00:00+00:00','last_attempt_complete':True}}
+    stats=build_statistics(rows,[],date(2026,9,1),date(2026,9,30),enterprise_profiles=profiles)
+    group=stats['industries'][0];coverage=stats['industry_coverage']
+    assert group['applications']==3 and group['companies']==1 and group['success']==3
+    assert group['share']==60
+    assert coverage['known_applications']==3 and coverage['unknown_applications']==2
+    assert coverage['coverage_rate']==60 and coverage['missing_code_applications']==1
+    assert group['applications']+coverage['unknown_applications']==stats['totals']['applications']
+    filtered=build_statistics(rows,[],date(2026,9,1),date(2026,9,30),BusinessType.NEW,profiles)
+    assert filtered['industries'][0]['applications']==2
+    empty=build_statistics(rows,[],date(2026,10,1),date(2026,10,31),enterprise_profiles=profiles)
+    assert empty['industries']==[] and empty['industry_coverage']['coverage_rate']==0
+
+
+def test_industry_no_local_data_does_not_report_demo_data(tmp_path):
+    with client_for(tmp_path) as client:
+        def forbidden(*args,**kwargs):raise AssertionError('Analytics attempted an external request')
+        client.app.state.qcc_client.query=forbidden
+        result=client.get('/api/analytics',params={'date_from':'2026-09-01','date_to':'2026-09-30'}).json()
+        assert result['industries']==[]
+        assert result['industry_coverage']['unknown_applications']==3
+        report=client.post('/api/analytics/report',json={'date_from':'2026-09-01','date_to':'2026-09-30'}).json()
+        assert '待补齐3单' in report['report']
+
+
 def test_analytics_real_api_report_pdf_and_filter_errors(tmp_path):
     with client_for(tmp_path) as client:
         stats=client.get('/api/analytics',params={'date_from':'2026-09-01','date_to':'2026-09-30'})

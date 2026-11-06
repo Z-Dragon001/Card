@@ -16,9 +16,10 @@ STAGE_NAMES={AuditStage.AGENT:'经办人审核',AuditStage.COMPANY:'公司审核
 
 
 class AuditService:
-    def __init__(self,data_source,rule_engine,enterprise_provider,llm_provider,store,batch_max_workers=2):
+    def __init__(self,data_source,rule_engine,enterprise_provider,llm_provider,store,batch_max_workers=2,enterprise_risk_service=None):
         self.data_source=data_source;self.rule_engine=rule_engine;self.enterprise_provider=enterprise_provider
         self.llm_provider=llm_provider;self.store=store;self.batch_max_workers=batch_max_workers
+        self.enterprise_risk_service=enterprise_risk_service
         self._index_lock=threading.RLock();self._indexes={}
 
     def _association_index(self,business_type):
@@ -46,8 +47,17 @@ class AuditService:
         else:
             record=self.data_source.get_application(request.application_no,request.business_type)
             index=self._association_index(request.business_type)
-        # Current rules require internal evidence only; unused enterprise calls are avoided.
-        enterprise=EnterpriseCheck(provider='not_required',message='当前新办规则使用系统历史数据')
+        enterprise=EnterpriseCheck(provider='not_required',message='未启用企业外部核验规则')
+        needs_enterprise=record.business_type==BusinessType.NEW and any(
+            r['executor']=='enterprise_risk' and r['enabled'] and record.business_type.value in r['business_types']
+            for r in policy['rule_set']['rules'])
+        if needs_enterprise:
+            if request.include_enterprise_check and self.enterprise_risk_service:
+                enterprise=self.enterprise_risk_service.check(record)
+            else:
+                from card_audit.enterprise_risk import unverified_evidence
+                message='本次未执行企业外部核验，请重新审核并启用企业核验'
+                enterprise=EnterpriseCheck(provider='qichacha',message=message,raw=unverified_evidence(record,message))
         rules=self.rule_engine.run(record,index,enterprise,policy)
         from card_audit.data_sync.quality import quality_rules
         rules.extend(quality_rules(record,context))
@@ -137,7 +147,8 @@ class AuditService:
                 opinion=cls._opinion(rows) if applicable else '本申请未申请操作员卡，跳过本阶段。',
                 rule_ids=list(dict.fromkeys(r.rule_id for r in rows)),
                 hit_rule_ids=list(dict.fromkeys(r.rule_id for r in rows if r.status==RuleStatus.HIT)),
-                missing_rule_ids=list(dict.fromkeys(r.rule_id for r in rows if r.status in {RuleStatus.NOT_EVALUATED,RuleStatus.ERROR})),
+                missing_rule_ids=list(dict.fromkeys(r.rule_id for r in rows if r.status in {RuleStatus.NOT_EVALUATED,RuleStatus.ERROR}
+                    or any(e.get('incomplete') for e in r.evidence))),
                 rule_results=rows,operator_results=operators))
         return stages
 

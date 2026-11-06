@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from card_audit.models import RiskLevel, RuleStatus
 from card_audit.review_state import application_fingerprint
 
@@ -20,12 +21,26 @@ def blacklist_keys(audit):
         for evidence in rule.evidence for entry in evidence.get('blacklist_matches',[])})
 
 
+def enterprise_risk_keys(audit):
+    keys=set()
+    for rule in audit.rule_results:
+        for evidence in rule.evidence:
+            if evidence.get('evidence_type')!='enterprise_risk':continue
+            for section in ('registration','abnormal','dishonest','enforcement'):
+                value=evidence.get(section,{})
+                if not value.get('hit'):continue
+                rows=[{'status':value.get('status')}] if section=='registration' else value.get('records',[])
+                for row in rows:
+                    keys.add(section+':'+hashlib.sha256(json.dumps(row,sort_keys=True,ensure_ascii=False).encode()).hexdigest())
+    return sorted(keys)
+
+
 def flag_current_facts(audit, record, policy):
     if not audit.human_review.get('active'):
         return audit
     from card_audit.rules import people
     from card_audit.normalization import identifier, compact
-    rules={r['executor'] for r in policy['rule_set']['rules'] if r['enabled'] and r.get('fixed_risk')
+    rules={r['executor'] for r in policy['rule_set']['rules'] if r['enabled'] and r['executor'].startswith('blacklist_')
            and audit.business_type.value in r['business_types']}
     current=set()
     if record:
@@ -42,7 +57,8 @@ def flag_current_facts(audit, record, policy):
                     current.add(f"{kind}:{e['match_key']}")
     manual=audit.human_review
     changed=record is None or manual.get('material_fingerprint')!=material_fingerprint(record.model_dump(mode='json'))
-    manual['new_facts']=bool(changed or current-set(manual.get('blacklist_keys',[])))
+    manual['new_facts']=bool(changed or current-set(manual.get('blacklist_keys',[]))
+        or set(enterprise_risk_keys(audit))-set(manual.get('enterprise_risk_keys',[])))
     manual['message']='出现新事实，保留人工结论，等待重新认定。' if manual['new_facts'] else ''
     return audit
 
@@ -124,7 +140,8 @@ def project(audit,event=None):
         manual=json.loads(event['decision_json'])
         active=event['state']=='ACTIVE'
         new_facts=active and (manual.get('material_fingerprint') != material_fingerprint(audit.application_snapshot)
-            or bool(set(blacklist_keys(audit))-set(manual.get('blacklist_keys',[]))))
+            or bool(set(blacklist_keys(audit))-set(manual.get('blacklist_keys',[])))
+            or bool(set(enterprise_risk_keys(audit))-set(manual.get('enterprise_risk_keys',[]))))
         result.human_review=manual|{'active':active,'event_id':event['event_id'],'new_facts':new_facts,
             'message':'出现新事实，保留人工结论，等待重新认定' if new_facts else ''}
         if active:

@@ -445,7 +445,8 @@ class AuditStore:
             event_id=str(uuid.uuid4())
             body={'decision':decision,'comment':comment,'reviewer':reviewer,'created_at':created_at.isoformat(),
                 'basis_audit_id':audit_id,'material_fingerprint':outcomes.material_fingerprint(audit.application_snapshot),
-                'policy_version':audit.rule_set_version,'blacklist_keys':outcomes.blacklist_keys(audit)}
+                'policy_version':audit.rule_set_version,'blacklist_keys':outcomes.blacklist_keys(audit),
+                'enterprise_risk_keys':outcomes.enterprise_risk_keys(audit)}
             connection.execute('INSERT INTO application_review_events VALUES(?,?,?,?,?,?,?,?)',(
                 event_id,audit.business_type.value,audit.application_no,audit_id,created_at.isoformat(),
                 'ACTIVE' if decision in levels else 'REVOKED',levels.get(decision),json.dumps(body,ensure_ascii=False)))

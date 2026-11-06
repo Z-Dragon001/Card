@@ -1,6 +1,20 @@
 {
-  "version": "5.0.0",
+  "version": "5.1.0",
   "rules": [
+    {
+      "id": "N-C08",
+      "name": "企业登记与经营司法风险",
+      "stage": "COMPANY",
+      "executor": "enterprise_risk",
+      "threshold": {},
+      "order": 8,
+      "priority": "HIGH",
+      "fixed_risk": true,
+      "enabled": true,
+      "implemented": true,
+      "business_types": ["NEW"],
+      "description": "登记注销、未移出的经营异常、失信记录或被执行记录，任一项命中即为高风险。审核时查询企查查并保存企业行业。"
+    },
     {
       "id": "B-A01",
       "name": "经办人·黑名单用户",

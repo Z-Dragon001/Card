@@ -91,6 +91,7 @@ function setView(view) {
   $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
   $$(".view").forEach((item) => item.classList.remove("active"));
   $(`#${view}View`).classList.add("active");
+  $("#pageHeader").classList.toggle("hidden", view === "single");
   $("#pageTitle").textContent = ({ single: "实时辅助审核", batch: "历史批量审核", rules: "规则清单", riskList: "风险名单", businessStats: "业务分析", settings: "设置" })[view];
   window.scrollTo(0,0);
   if (view === "batch") { loadBatchApplications(); loadBatchWorkspace(); }
@@ -206,12 +207,16 @@ function renderAuditResult(result, decisions = [], reviewState = null) {
 async function saveDecision() {
   if (!state.audit) return;
   if (!$("#decisionSelect").value) return toast("请选择人工复核风险等级");
+  const reviewed = state.audit;
   try {
-    await api(`/api/audits/${state.audit.audit_id}/decision`, {
+    await api(`/api/audits/${encodeURIComponent(reviewed.audit_id)}/decision`, {
       method: "POST",
       body: JSON.stringify({ decision: $("#decisionSelect").value, comment: $("#decisionComment").value, reviewer: $("#decisionReviewer").value.trim() || "海关审核人员" }),
     });
-    toast("人工审核结论已保存"); await selectHistory(state.audit.audit_id); await loadHistory();
+    toast("人工审核结论已保存");
+    await refreshAssistantReviews(reviewed);
+    if (state.audit?.audit_id === reviewed.audit_id) await selectHistory(reviewed.audit_id);
+    await loadHistory();
   } catch (error) {
     toast(error.message);
   }
@@ -376,15 +381,95 @@ function assistantResultHtml(result) {
     rule_results: result.rule_results || [],
   }];
   const attentionCount = (result.rule_results || []).filter(isAttentionStatus).length;
+  const manual = result.human_review;
   return `
     <div class="assistant-result-head">
       <div><b>${escapeHtml(result.company_name || "企业名称未保存")}</b><span>${escapeHtml(result.application_no)} · ${businessTypeText(result.business_type)}</span></div>
-      ${riskIndicator(result.risk_level, true)}
+      ${riskSelectorHtml(result,'','审核助手综合风险等级，选择后保存人工结论',true)}
     </div>
-    <p class="assistant-summary">${escapeHtml(result.summary.risk_summary)}</p>
+    <p class="assistant-summary">${escapeHtml(result.summary?.risk_summary || '审核已完成')}</p>
+    ${manual?.active ? `<p class="assistant-review-meta">已人工复核 · ${escapeHtml(manual.reviewer)} · ${escapeHtml(formatDate(manual.created_at))}${manual.comment ? ` · ${escapeHtml(manual.comment)}` : ''}</p>` : ''}
+    <form class="assistant-review-form">
+      <label>复核人员<input class="assistant-reviewer" value="海关审核人员" autocomplete="name" /></label>
+      <label>复核说明<input class="assistant-review-comment" placeholder="填写人工审核意见（可选）" /></label>
+      <button class="assistant-review-save primary-button" type="submit">保存人工结论</button>
+      <p class="assistant-review-status" role="status" aria-live="polite"></p>
+    </form>
     <div class="assistant-result-caption">分阶段审核意见 · 需关注规则 ${attentionCount} 项</div>
     <div class="assistant-stage-list">${stages.map(assistantStageHtml).join("")}</div>
     <button class="assistant-view-detail" type="button">在审核页面查看完整记录</button>`;
+}
+
+function renderAssistantResult(bubble, result, reviewState = null) {
+  bubble.dataset.auditId = result.audit_id;
+  bubble.dataset.applicationNo = result.application_no;
+  bubble.dataset.businessType = result.business_type;
+  bubble.innerHTML = reviewStateNotice(reviewState) + assistantResultHtml(result);
+  if (state.assistantAudit?.audit_id === result.audit_id) state.assistantAudit = result;
+  bindRiskSelector(bubble.querySelector('.risk-selector select'));
+  bubble.querySelector('.assistant-review-form').addEventListener('submit', event => {
+    event.preventDefault();
+    saveAssistantDecision(bubble, result);
+  });
+  bubble.querySelector('.assistant-view-detail').addEventListener('click', async () => {
+    await selectHistory(result.audit_id);
+    if (state.audit?.audit_id !== result.audit_id) return;
+    setView('single');
+    setAssistantOpen(false);
+    $('#applicationDetail').scrollIntoView({behavior:'smooth',block:'start'});
+  });
+}
+
+async function refreshAssistantReviews(result, exceptBubble = null) {
+  const bubbles = $$('#assistantMessages .assistant-bubble[data-audit-id]').filter(bubble =>
+    bubble !== exceptBubble && bubble.dataset.reviewSaving !== 'true' &&
+    bubble.dataset.applicationNo === result.application_no && bubble.dataset.businessType === result.business_type);
+  await Promise.all(bubbles.map(async bubble => {
+    try {
+      const detail = await api(`/api/audits/${encodeURIComponent(bubble.dataset.auditId)}`);
+      if (bubble.dataset.reviewSaving !== 'true') renderAssistantResult(bubble,detail.result,detail.review_state);
+    } catch (error) {
+      bubble.querySelector('.assistant-review-status').textContent = `结论刷新失败：${error.message}。可在审核页面查看完整记录。`;
+    }
+  }));
+}
+
+async function saveAssistantDecision(bubble, result) {
+  const select = bubble.querySelector('.risk-selector select');
+  const reviewer = bubble.querySelector('.assistant-reviewer');
+  const comment = bubble.querySelector('.assistant-review-comment');
+  const button = bubble.querySelector('.assistant-review-save');
+  const status = bubble.querySelector('.assistant-review-status');
+  if (button.disabled || bubble.dataset.reviewSaving === 'true') return;
+  if (!select.value) { status.textContent = '请选择人工复核风险等级'; return; }
+  const payload = {decision:select.value,comment:comment.value,reviewer:reviewer.value.trim() || '海关审核人员'};
+  const controls = [select,reviewer,comment,button];
+  controls.forEach(control => { control.disabled = true; });
+  bubble.dataset.reviewSaving = 'true';
+  button.textContent = '正在保存…';
+  status.textContent = '';
+  let saved = false;
+  try {
+    await api(`/api/audits/${encodeURIComponent(result.audit_id)}/decision`, {method:'POST',body:JSON.stringify(payload)});
+    saved = true;
+    const detail = await api(`/api/audits/${encodeURIComponent(result.audit_id)}`);
+    renderAssistantResult(bubble,detail.result,detail.review_state);
+    bubble.querySelector('.assistant-review-status').textContent = '人工审核结论已保存';
+    await refreshAssistantReviews(result,bubble);
+    if (state.audit?.application_no === result.application_no && state.audit?.business_type === result.business_type)
+      await selectHistory(state.audit.audit_id);
+    if (state.batchAudit?.application_no === result.application_no && state.batchAudit?.business_type === result.business_type && $('#auditDetailDialog')?.open)
+      await selectBatchHistory(state.batchAudit.audit_id);
+    await loadHistory();
+  } catch (error) {
+    bubble.querySelector('.assistant-review-status').textContent = saved
+      ? `人工结论已保存，但结果刷新失败：${error.message}。请在审核页面查看完整记录。`
+      : `保存失败：${error.message}`;
+  } finally {
+    bubble.dataset.reviewSaving = 'false';
+    controls.forEach(control => { control.disabled = false; });
+    button.textContent = '保存人工结论';
+  }
 }
 
 async function runAssistantAudit(event) {
@@ -417,16 +502,7 @@ async function runAssistantAudit(event) {
     });
     state.assistantAudit = result;
     pending.classList.remove("pending");
-    pending.querySelector(".assistant-bubble").innerHTML = assistantResultHtml(result);
-    pending.querySelector(".assistant-view-detail").addEventListener("click", () => {
-      state.audit = result;
-      $("#applicationNoInput").value = result.application_no;
-      $("#singleBusinessType").value = result.business_type || "NEW";
-      renderAuditResult(result, []);
-      setView("single");
-      setAssistantOpen(false);
-      $("#applicationDetail").scrollIntoView({ behavior: "smooth", block: "start" });
-    });
+    renderAssistantResult(pending.querySelector('.assistant-bubble'),result);
     await loadHistory();
   } catch (error) {
     pending.classList.remove("pending");

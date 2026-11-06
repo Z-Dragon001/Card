@@ -10,6 +10,46 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_rule_list_switches_to_replace_and_change_without_claiming_rules_exist():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+vm.runInContext(`
+var tabs=['NEW','CANCEL','REPLACE','CHANGE'].map(type=>({dataset:{rulesBusiness:type},
+  classList:{toggle(name,value){this.active=value}},setAttribute(name,value){this[name]=value},
+  addEventListener(name,fn){this.click=fn}}));
+var panels=['NEW','CANCEL','REPLACE','CHANGE'].map(type=>({dataset:{ruleBusinessPanel:type},hidden:type!=='NEW'}));
+var elements={'#rulesGrid':{innerHTML:''},'#statRules':{textContent:''}};
+document={querySelector:s=>elements[s],querySelectorAll:s=>s==='[data-rules-business]'?tabs:s==='[data-rule-business-panel]'?panels:[]};
+api=async()=>({version:'1',rules:[{id:'T-NEW',name:'新办测试',description:'',stage:'AGENT',business_types:['NEW'],enabled:false,implemented:false,fixed_risk:false}]});
+`,context);
+(async()=>{
+await vm.runInContext('loadRules()',context);
+const html=vm.runInContext("elements['#rulesGrid'].innerHTML",context);
+for(const type of ['NEW','CANCEL','REPLACE','CHANGE']) assert.match(html,new RegExp('data-rules-business="'+type+'"'));
+for(const [type,label] of [['REPLACE','补办'],['CHANGE','变更']]){
+  const panel=html.match(new RegExp('<section id="rulesBusiness'+type+'"[\\s\\S]*?</section>'))?.[0] || '';
+  assert.ok(panel.includes(label+'业务'));
+  assert.match(panel,/暂无|待完善/,'Unspecified business rules must not be represented as active');
+  assert.doesNotMatch(panel,/T-NEW/,'New-business rules must not be copied');
+}
+vm.runInContext('tabs[2].click()',context);
+assert.equal(vm.runInContext('state.ruleBusinessType',context),'REPLACE');
+assert.equal(vm.runInContext('panels[2].hidden',context),false);
+assert.equal(vm.runInContext('panels[0].hidden',context),true);
+vm.runInContext('tabs[3].click()',context);
+assert.equal(vm.runInContext('panels[3].hidden',context),false);
+assert.equal(vm.runInContext('tabs[3]["aria-pressed"]',context),'true');
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+    result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
+                          capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
 def test_audit_presentation_preserves_pending_operators_and_cross_company_counts():
     script = r'''
 const fs = require('node:fs');
@@ -272,23 +312,27 @@ assert.ok(vm.runInContext("testClasses.has('risk-NONE') && testClasses.has('is-p
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
-def test_industry_demo_chart_is_labeled_and_displays_industry_card_counts():
+def test_industry_chart_uses_real_application_counts_and_shows_missing_coverage():
     script = r'''
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const context=vm.createContext({});
 vm.runInContext(fs.readFileSync('src/card_audit/static/charts.js','utf8'),context);
 vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
-const html=vm.runInContext('industryDemoHtml(industryExampleData)',context);
-assert.match(html,/模拟/);
-assert.match(html,/林业/);
-assert.match(html,/畜牧业/);
-assert.match(html,/86\s*张/);
-assert.match(html.replace(/<[^>]*>/g,''),/340\s*张/);
-assert.match(html,/25\.3%/);
-const empty=vm.runInContext('industryDemoHtml([])',context);
+const html=vm.runInContext(`industryChartHtml({industries:[{name:'制造业',applications:3,companies:2,success:2,share:75}],
+  industry_coverage:{applications:4,known_applications:3,unknown_applications:1,coverage_rate:75,companies:3,unknown_companies:1}})`,context);
+assert.match(html,/制造业/);
+assert.match(html,/3\s*单/);
+assert.match(html,/75\.00%/);
+const sparse=vm.runInContext(`industryChartHtml({industries:[{name:'制造业',applications:1,companies:1,success:1}],
+  industry_coverage:{applications:3294,known_applications:1,unknown_applications:3293,coverage_rate:0.03}})`,context);
+assert.match(sparse,/0\.03%/,'A real but small coverage must not be displayed as zero');
+assert.match(html,/待补齐/);
+assert.match(html,/2\s*家/);
+assert.doesNotMatch(html,/模拟|演示|制卡数量/);
+const empty=vm.runInContext('industryChartHtml({industries:[],industry_coverage:{applications:0}})',context);
 assert.match(empty,/暂无/);
 assert.doesNotMatch(empty,/NaN|Infinity/);
-const escaped=vm.runInContext(`industryDemoHtml([{name:'<script>',cards:1}])`,context);
+const escaped=vm.runInContext(`industryChartHtml({industries:[{name:'<script>',applications:1,companies:1,success:1,share:100}],industry_coverage:{applications:1}})`,context);
 assert.doesNotMatch(escaped,/<script>/);
 '''
     result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
@@ -297,7 +341,7 @@ assert.doesNotMatch(escaped,/<script>/);
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
-def test_trend_industry_tab_shows_demo_without_fetch_and_restores_filters():
+def test_industry_tab_loads_local_statistics_and_preserves_time_business_filters():
     script = r'''
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const page=fs.readFileSync('src/card_audit/static/index.html','utf8');
@@ -316,18 +360,17 @@ document={querySelector:s=>elements[s],querySelectorAll:s=>s==='[data-trend-mode
 api=()=>{calls++;return new Promise(()=>{})};
 bindChartsEvents();tabs[2].click();
 `,context);
-assert.equal(vm.runInContext('calls',context),0,'Demo is available without a backend request');
-assert.equal(vm.runInContext("elements['#trendFilters'].hidden",context),true);
-assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/林业/);
-assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/模拟数据/);
+assert.equal(vm.runInContext('calls',context),1,'Industry reads the local analytics API');
+assert.equal(vm.runInContext("elements['#trendFilters'].hidden",context),false);
 assert.equal(vm.runInContext('tabs[2].classList.active',context),true);
 for (const id of ['statsKpis','businessMixChart','statsReviewCoverage','downloadStatsPdf'])
   vm.runInContext(`elements['#${id}']={innerHTML:'',classList:{add(){}}}`,context);
-vm.runInContext(`api=async()=>({overview:[],composition:[],trend:[],totals:{applications:0,success:0},
+vm.runInContext(`api=async()=>({overview:[],composition:[],trend:[],industries:[],industry_coverage:{applications:0},totals:{applications:0,success:0},
   review_coverage:{audited:0,applications:0,unaudited:0,unverified:0},filters:{date_from:'',date_to:''}})`,context);
 (async()=>{
 await vm.runInContext('renderBusinessStats()',context);
-assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/林业/,'Refreshing analytics preserves the selected industry view');
+assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/暂无/,'Refreshing analytics preserves the selected industry view');
+assert.doesNotMatch(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/模拟/);
 vm.runInContext('tabs[0].click()',context);
 assert.equal(vm.runInContext("elements['#trendFilters'].hidden",context),false);
 assert.equal(vm.runInContext('tabs[0].classList.active',context),true);

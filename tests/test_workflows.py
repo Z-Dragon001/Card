@@ -78,7 +78,7 @@ def test_batch_job_history_paginates_without_losing_older_batches(tmp_path):
 
 def test_batch_history_includes_clear_results_and_keeps_each_job_snapshot(tmp_path):
     with client_for(tmp_path,count=2) as client:
-        for rule_id in ['N-C01','N-C02','N-C04','N-C07']:
+        for rule_id in ['N-C01','N-C02','N-C04','N-C07','N-C08']:
             assert client.patch('/api/rules/'+rule_id,json={'enabled':False}).status_code==200
         payload={'business_type':'NEW','include_llm_summary':False}
         first_job=client.post('/api/audits/batch',json=payload).json()['job_id']

@@ -13,7 +13,11 @@ from card_audit.audit_service import AuditService
 from card_audit.config import Settings, get_settings
 from card_audit.data_sources import build_data_source
 from card_audit.enterprise_cache import EnterpriseCacheStore
+from card_audit.enterprise_api import router as enterprise_router
 from card_audit.providers import build_enterprise_provider, build_llm_provider
+from card_audit.providers.qcc import QccClient
+from card_audit.enterprise_profiles import EnterpriseProfileStore
+from card_audit.enterprise_risk import EnterpriseRiskService
 from card_audit.rules import RuleEngine
 from card_audit.store import AuditStore
 from card_audit.risk_lists import RiskListStore
@@ -58,6 +62,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     enterprise_cache = EnterpriseCacheStore(
         settings.enterprise_cache_db_path, settings.enterprise_cache_ttl_days
     )
+    enterprise_profiles = EnterpriseProfileStore(settings.enterprise_cache_db_path)
+    qcc_client = QccClient(
+        settings.qcc_api_key.get_secret_value(), settings.qcc_secret_key.get_secret_value(),
+        timeout=settings.qcc_timeout_seconds, cache=enterprise_cache,
+    )
     audit_service = AuditService(
         data_source=data_source,
         rule_engine=RuleEngine(settings.rule_config_path,risk_store),
@@ -65,17 +74,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         llm_provider=build_llm_provider(settings),
         store=store,
         batch_max_workers=settings.batch_max_workers,
+        enterprise_risk_service=EnterpriseRiskService(qcc_client, enterprise_profiles, settings.qcc_max_pages),
     )
     app.state.settings = settings
     app.state.data_source = data_source
     app.state.store = store
     app.state.risk_store = risk_store
     app.state.enterprise_cache = enterprise_cache
+    app.state.qcc_client = qcc_client
+    app.state.enterprise_profiles = enterprise_profiles
     app.state.audit_service = audit_service
     app.state.sync_manager = SyncManager(settings.spider_db_path,settings.crawler_dir) if settings.data_source_type=='spider' else None
     app.include_router(router)
     app.include_router(management_router)
     app.include_router(sync_router)
+    app.include_router(enterprise_router)
 
     @app.middleware("http")
     async def security_headers(request, call_next):

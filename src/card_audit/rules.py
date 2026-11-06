@@ -127,8 +127,8 @@ class RuleEngine:
         if not rule.implemented: raise ValueError('该业务规则待实现，暂不能启用')
         if set(changes)-{'enabled','threshold','priority'}: raise ValueError('仅支持修改启用状态与风险阈值')
         if 'priority' in changes and changes['priority'] != 'HIGH':
-            raise ValueError('黑名单固定高风险；计数规则请设置三级阈值')
-        if rule.fixed_risk and 'threshold' in changes: raise ValueError('黑名单固定高风险，无计数阈值')
+            raise ValueError('固定风险规则命中为高风险；计数规则请设置三级阈值')
+        if rule.fixed_risk and 'threshold' in changes: raise ValueError('本规则固定高风险，无计数阈值')
         threshold=validate_thresholds(changes.get('threshold',rule.threshold)) if not rule.fixed_risk else {}
         enabled=changes.get('enabled',rule.enabled)
         if type(enabled) is not bool: raise ValueError('enabled必须为布尔值')
@@ -156,7 +156,7 @@ class RuleEngine:
             findings=[]
             for operator in subjects or [None]:
                 try:
-                    finding=self._evaluate(definition,record,lookup,operator,policy['lists'])
+                    finding=self._evaluate(definition,record,lookup,operator,policy['lists'],enterprise)
                 except (ValueError,TypeError,KeyError) as exc:
                     finding=RuleStageFinding(stage=definition.stage,subject_role=definition.stage.value,
                         subject_ref=f'operator:{operator.sequence}' if operator else '',status=RuleStatus.ERROR,
@@ -168,10 +168,11 @@ class RuleEngine:
             results.append(RuleResult(rule_id=definition.id,rule_name=definition.name,status=status,risk_level=level,
                 summary='；'.join(f.summary for f in findings),stage_findings=findings,
                 evidence=[e for f in findings for e in f.evidence],
-                source='RISK_LIST' if definition.fixed_risk else 'DATABASE',rule_version=rule_set.version))
+                source='QICHACHA' if definition.executor=='enterprise_risk' else
+                    'RISK_LIST' if definition.executor.startswith('blacklist_') else 'DATABASE',rule_version=rule_set.version))
         return results
 
-    def _evaluate(self,d,r,lookup,o,entries):
+    def _evaluate(self,d,r,lookup,o,entries,enterprise=None):
         role='OPERATOR' if d.stage==AuditStage.OPERATOR else 'AGENT' if d.stage==AuditStage.AGENT else 'LEGAL'
         pid,number=(o.person_id,o.phone) if o else (r.agent_id,r.agent_phone) if role=='AGENT' else (r.legal_person_id,r.legal_person_phone)
         label=f'操作员{o.sequence} {o.name}'.strip() if o else '经办人' if role=='AGENT' else '法人'
@@ -182,6 +183,20 @@ class RuleEngine:
         if role=='OPERATOR' and o is None:
             return finding(RuleStatus.NOT_EVALUATED,'已申请操作员卡但缺少操作员明细')
         executor=d.executor
+        if executor=='enterprise_risk':
+            from card_audit.enterprise_risk import unverified_evidence
+            evidence=(enterprise.raw if enterprise and enterprise.raw.get('evidence_type')=='enterprise_risk' else
+                      unverified_evidence(r,'企业外部核验尚未执行'))
+            labels={'registration':'企业登记注销','abnormal':'未移出的经营异常',
+                    'dishonest':'失信被执行记录','enforcement':'被执行记录'}
+            hits=[label for key,label in labels.items() if evidence[key]['hit']]
+            pending=[label for key,label in labels.items() if not evidence[key]['complete']]
+            summary=('发现：'+'、'.join(hits)) if hits else '已完成的企业核查未发现风险'
+            if pending:summary+='；待核验：'+'、'.join(pending)
+            result=finding(RuleStatus.HIT if hits else RuleStatus.NOT_EVALUATED if pending else RuleStatus.NOT_HIT,
+                           summary,[evidence])
+            result.subject_role='公司'
+            return result
         if executor.startswith('blacklist_'):
             kind,value={'blacklist_agent':('USER',r.agent_id),'blacklist_legal':('USER',r.legal_person_id),
                 'blacklist_company':('COMPANY',r.unified_social_credit_code),

@@ -8,6 +8,7 @@ from card_audit.models import BusinessType
 from card_audit.rules import address_region
 from card_audit.data_sources.spider import VOLUME_STATUSES
 from card_audit.review_state import latest_completed_audits,review_freshness,has_unverified_checks
+from card_audit.enterprise_profiles import credit_key
 
 LABELS={'NEW':'新办','REPLACE':'补办','CANCEL':'注销','CHANGE':'变更'}
 
@@ -16,7 +17,42 @@ def today_cn():
     return datetime.now(timezone(timedelta(hours=8))).date()
 
 
-def build_statistics(records,audits,date_from=None,date_to=None,business_type=None):
+def industry_statistics(records, profiles):
+    groups={};known=0;unknown=0;companies=set();known_companies=set();unknown_companies=set()
+    missing_codes=0;refresh_pending=0;fetched=[]
+    for record in records:
+        code=credit_key(record.unified_social_credit_code)
+        if code:companies.add(code)
+        else:missing_codes+=1
+        profile=profiles.get(code,{})
+        name=str(profile.get('industry_name') or '').strip()
+        if not name:
+            unknown+=1
+            if code:unknown_companies.add(code)
+            continue
+        known+=1;known_companies.add(code)
+        key=str(profile.get('industry_code') or name)
+        group=groups.setdefault(key,{'code':profile.get('industry_code',''),'name':name,
+                                    'applications':0,'success':0,'company_codes':set()})
+        group['applications']+=1
+        group['success']+=int(record.application_status in {'已处理','制卡中'})
+        group['company_codes'].add(code)
+        if profile.get('profile_fetched_at'):fetched.append(profile['profile_fetched_at'])
+        if not profile.get('last_attempt_complete',True):refresh_pending+=1
+    total=len(records)
+    rows=[]
+    for group in groups.values():
+        company_count=len(group.pop('company_codes'))
+        rows.append(group|{'companies':company_count,'share':round(group['applications']/total*100,2) if total else 0})
+    rows.sort(key=lambda r:(-r['applications'],r['name']))
+    return rows,{'applications':total,'companies':len(companies),'known_applications':known,
+        'unknown_applications':unknown,'known_companies':len(known_companies),'unknown_companies':len(unknown_companies),
+        'missing_code_applications':missing_codes,'coverage_rate':round(100*known/total,2) if total else 0,
+        'refresh_pending_applications':refresh_pending,'oldest_fetched_at':min(fetched) if fetched else None,
+        'latest_fetched_at':max(fetched) if fetched else None}
+
+
+def build_statistics(records,audits,date_from=None,date_to=None,business_type=None,enterprise_profiles=None):
     end=date_to or today_cn()
     start=date_from or end-timedelta(days=365)
     if start>end:raise ValueError('开始日期不能晚于结束日期')
@@ -65,7 +101,8 @@ def build_statistics(records,audits,date_from=None,date_to=None,business_type=No
             target=other
         else:target=unresolved
         target['applications']+=1;target['success']+=success
-    return dict(overview=overview,
+    industries,industry_coverage=industry_statistics(selected,enterprise_profiles or {})
+    return dict(overview=overview,industries=industries,industry_coverage=industry_coverage,
         trend=[{'month':m,**v} for m,v in sorted(trend.items())],
         regions=[{'region':k,**v} for k,v in sorted(regions.items(),key=lambda p:(-p[1]['applications'],p[0]))],
         other_provinces=other,unresolved_region=unresolved,
@@ -78,7 +115,8 @@ def build_statistics(records,audits,date_from=None,date_to=None,business_type=No
             'high_risk':'全量六种状态申请单，跨实时和批量取每单最新完成审核，优先采用有效人工结论；出现新事实保留人工结论并提示',
             'review_coverage':'已审核含尚有未核验项目的完成结果；未审核、未核验和数据待复核分别统计',
             'daily_average':'各业务实际申请数据首日至末日（含零申请日）',
-            'overview':'全量业务数据；趋势和地图使用独立筛选条件'},generated_at=datetime.now(timezone(timedelta(hours=8))).isoformat())
+            'overview':'全量业务数据；趋势、地图和行业使用相同的独立筛选条件',
+            'industry':'按申请时间和业务类型筛选，使用本地最近一次成功获取的国标行业门类；申请单按业务类型+申请单号去重，企业按统一社会信用代码去重；占比分母含行业待补齐申请，分析不调用外部接口'},generated_at=datetime.now(timezone(timedelta(hours=8))).isoformat())
 
 
 def statistics_report(statistics,provider):
@@ -89,6 +127,12 @@ def statistics_report(statistics,provider):
         lines.append(f"{o['label']}：申请{o['applications']}张，已处理{o['completed']}张，已处理占比{o['completion_rate']:.1f}%，最新完成审核高风险{o['high_risk']}张，已审核{o['audited']}张、未审核{o['unaudited']}张，日均{o['daily_average']:.2f}张。")
     f=statistics['filters'];t=statistics['totals']
     lines.append(f"趋势范围：{f['date_from']}至{f['date_to']}，{'全部业务' if not f['business_type'] else LABELS[f['business_type']]}；申请{t['applications']}张，成功办理{t['success']}张。")
+    industry=statistics.get('industry_coverage',{})
+    if industry:
+        lines.append(f"同一筛选范围内，国标行业已识别{industry['known_applications']}单、待补齐{industry['unknown_applications']}单，行业覆盖率{industry['coverage_rate']:.2f}%。行业使用本地最近一次成功获取的企业资料，不代表申请当时的历史行业。")
+        if statistics['industries']:
+            top=statistics['industries'][0]
+            lines.append(f"已识别行业中申请最多的是{top['name']}，共{top['applications']}单、{top['companies']}家企业，占筛选申请总数{top['share']:.2f}%。")
     if statistics['trend']:
         peak=max(statistics['trend'],key=lambda x:x['applications'])
         if peak['applications']:lines.append(f"申请量最高月份为{peak['month']}，共有{peak['applications']}张。")

@@ -66,7 +66,7 @@ def export_audits(audits,title='风险申请单'):
                 sheet.append([safe_cell(v) for v in [a.application_no,LABELS[a.business_type.value],a.audit_id,
                     rule.rule_id,rule.rule_name,str(getattr(f,'stage','')),getattr(f,'subject_ref',''),
                     RISK_LABELS[f.risk_level.value],evidence.get('count',''),str(evidence.get('thresholds',{})),
-                    '是' if evidence.get('incomplete') else '否',
+                    '是' if any(e.get('incomplete') for e in f.evidence) else '否',
                     '; '.join(str(row['application_no'])+('（当前申请单）' if row.get('is_current') else '') for row in evidence.get('related_applications',[]))]])
     sheet.freeze_panes='A2';sheet.auto_filter.ref=sheet.dimensions
     for col in sheet.columns:sheet.column_dimensions[col[0].column_letter].width=23
