@@ -24,6 +24,9 @@ from card_audit.risk_lists import RiskListStore
 from card_audit.management_api import router as management_router
 from card_audit.data_sync.api import router as sync_router
 from card_audit.data_sync.manager import SyncManager
+from card_audit.integrations.service import IntegrationService
+from card_audit.integrations.api import router as integrations_router
+from card_audit.operations import OperationState, MaintenanceMiddleware, release_version, router as operations_router
 
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -32,23 +35,27 @@ STATIC_DIR = PACKAGE_DIR / "static"
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    operations = OperationState(settings.maintenance_file)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        try:
-            app.state.data_source.refresh()
-        except (OSError, ValueError):
-            # Health endpoint and UI expose the actionable source error.
-            pass
-        if app.state.sync_manager:app.state.sync_manager.resume()
+        if not operations.maintenance:
+            try:
+                app.state.data_source.refresh()
+            except (OSError, ValueError):
+                # Health endpoint and UI expose the actionable source error.
+                pass
+            if app.state.sync_manager:app.state.sync_manager.resume()
+            app.state.integrations.runtime.resume()
         try:
             yield
         finally:
             if app.state.sync_manager:app.state.sync_manager.shutdown()
+            app.state.integrations.runtime.shutdown()
 
     app = FastAPI(
         title=settings.app_name,
-        version=settings.app_version,
+        version=release_version(settings),
         description="业务表只读导入、规则可审计、模型可替换的制卡辅助审核系统",
         lifespan=lifespan,
     )
@@ -63,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.enterprise_cache_db_path, settings.enterprise_cache_ttl_days
     )
     enterprise_profiles = EnterpriseProfileStore(settings.enterprise_cache_db_path)
+    integrations = IntegrationService(settings, enterprise_profiles)
     qcc_client = QccClient(
         settings.qcc_api_key.get_secret_value(), settings.qcc_secret_key.get_secret_value(),
         timeout=settings.qcc_timeout_seconds, cache=enterprise_cache,
@@ -77,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         enterprise_risk_service=EnterpriseRiskService(qcc_client, enterprise_profiles, settings.qcc_max_pages),
     )
     app.state.settings = settings
+    app.state.operations = operations
     app.state.data_source = data_source
     app.state.store = store
     app.state.risk_store = risk_store
@@ -84,11 +93,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.qcc_client = qcc_client
     app.state.enterprise_profiles = enterprise_profiles
     app.state.audit_service = audit_service
+    app.state.integrations = integrations
+    audit_service.integration_service = integrations
     app.state.sync_manager = SyncManager(settings.spider_db_path,settings.crawler_dir) if settings.data_source_type=='spider' else None
     app.include_router(router)
     app.include_router(management_router)
     app.include_router(sync_router)
     app.include_router(enterprise_router)
+    app.include_router(integrations_router)
+    app.include_router(operations_router)
+    app.add_middleware(MaintenanceMiddleware, state=operations)
 
     @app.middleware("http")
     async def security_headers(request, call_next):

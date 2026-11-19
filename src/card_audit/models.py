@@ -240,6 +240,7 @@ class AuditStageRuleResult(BaseModel):
 
 
 class AuditResult(BaseModel):
+    integration_versions: dict[str, Any] = Field(default_factory=dict)
     audit_id: str
     application_no: str
     business_type: BusinessType = BusinessType.NEW
@@ -300,6 +301,7 @@ class BatchAuditRequest(BaseModel):
 
 
 class BatchJob(BaseModel):
+    integration_versions: dict[str, Any] = Field(default_factory=dict)
     job_id: str
     status: str
     total: int

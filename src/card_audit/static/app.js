@@ -91,14 +91,12 @@ function setView(view) {
   $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === view));
   $$(".view").forEach((item) => item.classList.remove("active"));
   $(`#${view}View`).classList.add("active");
-  $("#pageHeader").classList.toggle("hidden", view === "single");
-  $("#pageTitle").textContent = ({ single: "实时辅助审核", batch: "历史批量审核", rules: "规则清单", riskList: "风险名单", businessStats: "业务分析", settings: "设置" })[view];
   window.scrollTo(0,0);
   if (view === "batch") { loadBatchApplications(); loadBatchWorkspace(); }
   if (view === "rules") loadRules();
   if (view === "riskList") renderRiskList();
   if (view === "businessStats") renderBusinessStats();
-  if (view === "settings") loadDataSync();
+  if (view === "settings") window.IntegrationSettings ? window.IntegrationSettings.open() : loadDataSync();
 }
 
 async function loadHealth() {

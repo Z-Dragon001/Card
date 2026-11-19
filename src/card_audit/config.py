@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     app_version: str = "1.0.0"
     host: str = "127.0.0.1"
     port: int = 8010
+    project_dir: Path = Field(default_factory=Path.cwd)
+    maintenance_file: Path | None = None
+    release_manifest: Path | None = None
     data_source_type: Literal["spider", "excel", "database", "customs_api"] = "spider"
     spider_data_dir: Path = Path("spider_data")
     spider_db_path: Path = Path("data/spider_business.db")

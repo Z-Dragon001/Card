@@ -13,6 +13,8 @@ htmlcov/
 # Ignore the whole directory: extension whitelists leak new formats silently.
 data/
 spider_data/
+models/
+runtime/
 
 # Local development and analysis artifacts.
 .codex_tmp/

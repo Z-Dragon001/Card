@@ -86,12 +86,14 @@ class OpenAICompatibleLLMProvider:
         model: str,
         timeout: float,
         allow_raw_pii: bool,
+        trust_env: bool = True,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
         self.allow_raw_pii = allow_raw_pii
+        self.trust_env = trust_env
 
     def analyze_rule(self, record, rule_result):
         fallback = deterministic_rule_analysis(rule_result)
@@ -183,6 +185,7 @@ class OpenAICompatibleLLMProvider:
             f"{self.base_url}/chat/completions",
             headers=headers,
             timeout=self.timeout,
+            trust_env=self.trust_env,
             json={
                 "model": self.model,
                 "temperature": 0,

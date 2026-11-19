@@ -195,9 +195,12 @@ class ReportRequest(BaseModel):
 @router.post('/analytics/report')
 def create_report(payload:ReportRequest,request:Request):
     stats=_statistics(request,payload.business_type,payload.date_from,payload.date_to)
-    text,generated_by=statistics_report(stats,request.app.state.audit_service.llm_provider)
+    service=request.app.state.audit_service
+    providers=service._providers()
+    text,generated_by=statistics_report(stats,providers.llm if providers else service.llm_provider)
     report={'report_id':str(uuid.uuid4()),'report':text,'generated_by':generated_by,'statistics':stats,
-            'created_at':datetime.now(timezone(timedelta(hours=8))).isoformat()}
+            'created_at':datetime.now(timezone(timedelta(hours=8))).isoformat(),
+            'integration_versions':providers.versions if providers else {}}
     with request.app.state.store._connect() as c:
         c.execute('CREATE TABLE IF NOT EXISTS analytics_reports (report_id TEXT PRIMARY KEY,report_json TEXT NOT NULL)')
         c.execute('INSERT INTO analytics_reports VALUES (?,?)',(report['report_id'],json.dumps(report,ensure_ascii=False)))

@@ -20,6 +20,7 @@ class AuditService:
         self.data_source=data_source;self.rule_engine=rule_engine;self.enterprise_provider=enterprise_provider
         self.llm_provider=llm_provider;self.store=store;self.batch_max_workers=batch_max_workers
         self.enterprise_risk_service=enterprise_risk_service
+        self.integration_service=None;self._provider_snapshots={}
         self._index_lock=threading.RLock();self._indexes={}
 
     def _association_index(self,business_type):
@@ -33,7 +34,13 @@ class AuditService:
     def invalidate_index(self):
         with self._index_lock:self._indexes.clear()
 
-    def audit_single(self,request,job_id='',policy=None):
+    def _providers(self):
+        return self.integration_service.snapshot(self.llm_provider,self.enterprise_risk_service) if self.integration_service else None
+
+    def audit_single(self,request,job_id='',policy=None,providers=None):
+        providers=providers or self._providers()
+        llm=providers.llm if providers else self.llm_provider
+        enterprise_service=providers.enterprise if providers else self.enterprise_risk_service
         policy=policy or self.rule_engine.policy_snapshot()
         policy_id=self.store.save_policy(policy)
         context={}
@@ -52,8 +59,8 @@ class AuditService:
             r['executor']=='enterprise_risk' and r['enabled'] and record.business_type.value in r['business_types']
             for r in policy['rule_set']['rules'])
         if needs_enterprise:
-            if request.include_enterprise_check and self.enterprise_risk_service:
-                enterprise=self.enterprise_risk_service.check(record)
+            if request.include_enterprise_check and enterprise_service:
+                enterprise=enterprise_service.check(record)
             else:
                 from card_audit.enterprise_risk import unverified_evidence
                 message='本次未执行企业外部核验，请重新审核并启用企业核验'
@@ -68,18 +75,18 @@ class AuditService:
                     for finding in rule.stage_findings:
                         scoped=rule.model_copy(update={'summary':finding.summary,'status':finding.status,
                             'risk_level':finding.risk_level,'evidence':finding.evidence,'stage_findings':[finding]})
-                        finding.model_analysis=self.llm_provider.analyze_rule(record,scoped)
+                        finding.model_analysis=llm.analyze_rule(record,scoped)
                         analyses.append(finding.model_analysis)
                     rule.model_analysis=RuleModelAnalysis(explanation='；'.join(a.explanation for a in analyses),
                         generated_by=analyses[0].generated_by)
                 else:
-                    rule.model_analysis=self.llm_provider.analyze_rule(record,rule)
+                    rule.model_analysis=llm.analyze_rule(record,rule)
                     for finding in rule.stage_findings:finding.model_analysis=rule.model_analysis
         risk=self._risk_level(rules)
         stages=self._stage_results(rules,record)
         incomplete=[s for s in stages if s.applicable and (s.missing_rule_ids or s.risk_level==RiskLevel.UNKNOWN)]
         if incomplete and risk==RiskLevel.NONE:risk=RiskLevel.UNKNOWN
-        summary=self.llm_provider.summarize(record,rules,enterprise,risk) if request.include_llm_summary else deterministic_summary(rules,risk)
+        summary=llm.summarize(record,rules,enterprise,risk) if request.include_llm_summary else deterministic_summary(rules,risk)
         summary.proposed_level=risk
         summary.missing_checks=list(dict.fromkeys([*summary.missing_checks,*[s.stage_name for s in incomplete]]))
         if risk==RiskLevel.UNKNOWN:
@@ -95,7 +102,8 @@ class AuditService:
             audit_scope='full_new_application' if record.business_type==BusinessType.NEW else 'pending_business_rules',
             created_at=datetime.now(UTC),rule_set_version=policy['rule_set']['version'],policy_snapshot_id=policy_id,
             origin='BATCH' if job_id else 'SINGLE',job_id=job_id,application_snapshot=record.model_dump(mode='json'),
-            reference_version=context.get('reference_version',''),sync_context=context)
+            reference_version=context.get('reference_version',''),sync_context=context,
+            integration_versions=providers.versions if providers else {})
         self.store.save_audit(result)
         return self.store.get_audit(result.audit_id)
 
@@ -171,15 +179,19 @@ class AuditService:
         job=BatchJob(job_id=str(uuid.uuid4()),status='PENDING',total=len(request.application_nos),business_type=request.business_type,
             created_at=now,updated_at=now,application_nos=request.application_nos,
             filters=request.model_dump(mode='json',exclude={'application_nos'}),policy_snapshot=self.rule_engine.policy_snapshot())
+        providers=self._providers()
+        self._provider_snapshots[job.job_id]=providers
+        job.integration_versions=providers.versions if providers else {}
         self.store.save_batch(job);return job
 
     def run_batch(self,job_id,request):
         job=self.store.get_batch(job_id)
         if not job:return
         job.status='RUNNING';job.updated_at=datetime.now(UTC);self.store.save_batch(job)
+        providers=self._provider_snapshots.pop(job_id,None) or self._providers()
         def run(number):
             return self.audit_single(SingleAuditRequest(application_no=number,business_type=request.business_type,
-                include_enterprise_check=request.include_enterprise_check,include_llm_summary=request.include_llm_summary),job_id,job.policy_snapshot or None)
+                include_enterprise_check=request.include_enterprise_check,include_llm_summary=request.include_llm_summary),job_id,job.policy_snapshot or None,providers)
         with ThreadPoolExecutor(max_workers=self.batch_max_workers) as executor:
             futures={executor.submit(run,n):n for n in request.application_nos}
             for future in as_completed(futures):

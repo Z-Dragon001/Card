@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=20261106.3" />
-    <link rel="stylesheet" href="/assets/workspace.css?v=20261102.2" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261118.1" />
+    <link rel="stylesheet" href="/assets/workspace.css?v=20261118.1" />
+    <link rel="stylesheet" href="/assets/integrations.css?v=20261118.2" />
   </head>
   <body>
     <a class="skip-link" href="#mainContent">跳转到主要内容</a>
@@ -34,16 +35,6 @@
       </aside>
 
       <main id="mainContent" tabindex="-1">
-        <header id="pageHeader" class="topbar hidden">
-          <div>
-            <p class="eyebrow">制卡业务 / 审核工作台</p>
-            <h1 id="pageTitle">实时辅助审核</h1>
-          </div>
-          <div class="top-actions">
-            <span class="reviewer">规则辅助，人工终审</span>
-          </div>
-        </header>
-
         <section id="singleView" class="view active" aria-label="实时辅助审核">
           <div class="stats" id="stats">
             <article><span>数据总量</span><strong id="statTotal">—</strong><small>当前业务数据源</small></article>
@@ -98,7 +89,7 @@
           </div>
         </section>
 
-        <section id="batchView" class="view">
+        <section id="batchView" class="view" aria-label="历史批量审核">
           <section class="panel batch-filter-panel">
             <div class="batch-filter-heading">
               <span class="filter-mark">筛</span>
@@ -150,11 +141,11 @@
           </div>
         </section>
 
-        <section id="rulesView" class="view">
+        <section id="rulesView" class="view" aria-label="规则清单">
           <div id="rulesGrid" class="rules-grid"></div>
         </section>
 
-        <section id="riskListView" class="view">
+        <section id="riskListView" class="view" aria-label="风险名单">
           <section class="panel risk-list-panel">
             <div class="module-toolbar">
               <div class="tab-switch" role="group" aria-label="风险名单分类">
@@ -186,7 +177,7 @@
           </section>
         </section>
 
-        <section id="businessStatsView" class="view">
+        <section id="businessStatsView" class="view" aria-label="业务分析">
           <div id="statsKpis" class="stats kpi-grid"></div>
           <div id="statsReviewCoverage" class="review-coverage-strip" aria-live="polite"></div>
           <div class="business-chart-grid">
@@ -206,8 +197,13 @@
           </section>
         </section>
 
-        <section id="settingsView" class="view">
-          <div class="settings-tabs"><span class="active">数据对齐</span><small>同步海关业务数据，保留已有申请及审核记录</small></div>
+        <section id="settingsView" class="view" aria-label="设置">
+          <nav class="settings-tabs integration-tabs" aria-label="设置子页面" role="tablist">
+            <button id="settingsDataTab" type="button" role="tab" aria-controls="settingsDataPanel" aria-selected="true" data-settings-tab="data">数据对齐</button>
+            <button id="settingsModelsTab" type="button" role="tab" aria-controls="settingsModelsPanel" aria-selected="false" data-settings-tab="models">模型配置</button>
+            <button id="settingsQccTab" type="button" role="tab" aria-controls="settingsQccPanel" aria-selected="false" data-settings-tab="qcc">企查查配置</button>
+          </nav>
+          <div id="settingsDataPanel" role="tabpanel" aria-labelledby="settingsDataTab">
           <section class="panel sync-control-panel">
             <div class="panel-head"><div><h2>数据对齐</h2><p id="syncStateMessage">正在读取同步状态…</p></div><span id="syncStateBadge" class="sync-state">读取中</span></div>
             <div class="sync-controls"><button id="syncStart" class="primary-button" type="button">启动同步</button><button id="syncStop" class="secondary-button" type="button" disabled>停止同步</button><button id="syncReconcile" class="secondary-button" type="button" disabled>立即对齐</button><button id="syncRelogin" class="text-button" type="button" disabled>重新登录</button><button id="syncRetry" class="text-button" type="button">重试失败项</button><button id="syncRefresh" class="text-button" type="button">刷新状态</button></div>
@@ -253,6 +249,65 @@
           <section class="panel sync-record-panel"><div class="panel-head"><div class="tab-switch" aria-label="同步记录分类"><button type="button" class="tab-button active" data-sync-record="logs">运行日志</button><button type="button" class="tab-button" data-sync-record="runs">运行任务</button><button type="button" class="tab-button" data-sync-record="changes">状态变化</button></div><button id="syncReloadRecords" class="text-button" type="button">刷新记录</button></div><div class="sync-record-filters"><label>开始日期<input id="syncRecordFrom" type="date"/></label><label>结束日期<input id="syncRecordTo" type="date"/></label><label>业务类型<select id="syncRecordBusiness"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select></label><label>日志级别<select id="syncRecordLevel"><option value="">全部级别</option><option value="INFO">运行信息</option><option value="ERROR">异常与重试</option></select></label><label>运行序号<input id="syncRecordEpoch" type="number" min="1" placeholder="全部运行"/></label><button id="syncQueryRecords" class="secondary-button" type="button">查询记录</button></div><div class="table-scroll"><table class="sync-table"><thead id="syncRecordsHead"></thead><tbody id="syncRecordsBody"></tbody></table></div><div id="syncRecordsPager" class="pagination"></div></section>
 
           <section class="panel sync-import-panel"><div><h3>历史 Excel 导入</h3><p>从原爬虫数据目录合并历史工作簿，保留已有申请；不会用旧文件覆盖在线采集的申请。</p></div><button id="syncImportHistory" class="secondary-button" type="button">合并历史数据</button></section>
+          </div>
+          <div id="settingsModelsPanel" class="integration-panel" role="tabpanel" aria-labelledby="settingsModelsTab" hidden>
+            <div class="integration-status-line"><span id="modelActiveStatus">正在读取模型配置…</span><button type="button" class="text-button" data-integration-action="refresh-models">重新读取配置</button></div>
+            <div class="integration-source" aria-label="模型接入方式"><button type="button" data-model-source="local" aria-pressed="true">本地部署</button><button type="button" data-model-source="external" aria-pressed="false">外部 API</button></div>
+            <p id="modelFeedback" class="integration-feedback" role="status" aria-live="polite"></p>
+            <div id="localModelPane">
+              <section class="panel integration-card"><div class="integration-card-head"><div><h2>本地模型</h2><p>模型部署在运行审核系统的这台电脑或服务器上。</p></div><span id="localRuntimeState" class="integration-badge">读取中</span></div>
+                <div id="localRuntimeInfo" class="integration-facts"></div>
+                <div class="integration-actions"><button id="localStart" type="button" class="primary-button" data-integration-action="start">启动模型</button><button id="localStop" type="button" class="secondary-button" data-integration-action="stop">停止模型</button><button id="localForceStop" type="button" class="danger-button" data-integration-action="force-stop" hidden>强制停止</button><button id="localTest" type="button" class="secondary-button" data-integration-action="test-local">测试生成</button></div>
+                <div class="integration-actions"><label class="integration-check"><input id="modelAutoStart" type="checkbox">随审核系统启动模型</label><button type="button" class="text-button" data-integration-action="save-local">保存启动设置</button></div>
+                <p class="muted-note">启动成功后，新审核自动使用本地模型。停止时等待当前生成请求结束，模型文件会保留。</p>
+                <details><summary>运行日志</summary><pre id="modelRuntimeLog" class="integration-log">暂无日志</pre></details>
+              </section>
+              <section class="panel integration-card"><div class="integration-card-head"><div><h2>检查设备与部署</h2><p>先检测硬件，再准备运行组件和模型文件。</p></div><button type="button" class="secondary-button" data-integration-action="hardware">检测硬件</button></div>
+                <div id="modelHardware" class="integration-facts"><p class="muted-note">尚未检测。设备信息来自审核服务器，而非浏览器所在设备。</p></div>
+                <form id="modelDeployForm" class="integration-form">
+                  <div class="integration-wide integration-runtime-status"><span id="runtimeInstallState" class="integration-badge">读取运行环境…</span><span id="runtimePlatform" class="muted-note"></span><small>系统自动匹配 Windows / Linux，安装位置由系统管理。</small></div>
+                  <div class="integration-runtime-install integration-wide"><label>运行组件类型<select id="runtimeBackend"><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option></select></label><button type="button" class="secondary-button" data-integration-action="install">安装运行组件</button></div>
+                  <div class="integration-wide integration-model-select"><label>选择模型<select id="localModelFile" required><option value="">正在读取模型列表…</option></select><small id="modelCatalogHint">将单文件 GGUF 模型放入项目的 models 文件夹，然后刷新列表。</small></label><button type="button" class="secondary-button" data-integration-action="refresh-catalog">刷新模型列表</button></div>
+                  <label>模型名称<input id="localModelName" value="local-model" required pattern="[A-Za-z0-9_.\-]+" maxlength="100"></label>
+                  <label>推理设备<select id="localDevice"><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU（需检测通过）</option></select></label>
+                  <label>GPU 序号<input id="localGpuIndex" type="number" min="0" max="15" value="0"></label>
+                  <label>每个请求的上下文长度<select id="localContext"><option value="2048">2,048 tokens</option><option value="4096" selected>4,096 tokens</option><option value="8192">8,192 tokens</option><option value="16384">16,384 tokens</option></select></label>
+                  <label>同时生成请求数<input id="localConcurrency" type="number" min="1" max="8" value="1"><small>模型同时处理几个请求，其余排队；越大通常越占内存和显存，建议从 1 开始。</small></label>
+                  <label>本机服务端口<input id="localPort" type="number" min="1024" max="65535" value="8091"></label>
+                  <div class="integration-wide integration-actions"><span class="muted-note">部署前会复查资源；完成临时启动与生成检查后，模型保持停止。</span><button id="modelDeployButton" type="submit" class="primary-button" disabled>部署并验证</button></div>
+                </form>
+              </section>
+              <section id="modelTaskPanel" class="panel integration-card" hidden><div class="integration-card-head"><h2>部署与运行任务</h2><button type="button" class="text-button" data-integration-action="cancel-task">取消当前任务</button></div><div id="modelTaskStatus" role="status" aria-live="polite"></div><progress id="modelTaskProgress" max="100" value="0" hidden></progress><div id="modelTaskHistory"></div></section>
+            </div>
+            <div id="externalModelPane" hidden><section class="panel integration-card"><div class="integration-card-head"><div><h2>外部模型 API</h2><p>接入支持 OpenAI 兼容协议的服务。</p></div><span id="externalSavedState" class="integration-badge">未保存</span></div>
+              <form id="externalModelForm" class="integration-form">
+                <label>配置名称<input id="externalName" value="外部模型" maxlength="100"></label><label>模型名称<input id="externalModel" required placeholder="服务商的模型标识" maxlength="200"></label>
+                <label class="integration-wide">API 基础地址<input id="externalUrl" type="url" required placeholder="https://example.com/v1"></label>
+                <label class="integration-wide">API Key<input id="externalKey" type="password" autocomplete="new-password" placeholder="留空保留已保存密钥"><small id="externalKeyState">未配置</small></label>
+                <label>请求超时（秒）<input id="externalTimeout" type="number" min="1" max="600" value="60" required></label><label>同时生成请求数<input id="externalConcurrency" type="number" min="1" max="8" value="1" required><small>超过此数量的模型请求会排队。</small></label>
+                <label class="integration-check integration-wide"><input id="externalHttp" type="checkbox">允许内网 HTTP 地址（连接不加密）</label>
+                <label class="integration-check integration-wide"><input id="externalClearKey" type="checkbox">保存时清除已保存密钥</label>
+                <p class="muted-note integration-wide">默认脱敏身份证和电话；测试会发起一个短请求，可能消耗服务额度。</p>
+                <div class="integration-actions integration-wide"><button type="button" class="secondary-button" data-integration-action="save-external">保存草稿</button><button type="button" class="secondary-button" data-integration-action="test-external">测试连接</button><button id="externalActivate" type="submit" class="primary-button" disabled>保存并启用</button></div>
+              </form>
+            </section></div>
+          </div>
+          <div id="settingsQccPanel" class="integration-panel" role="tabpanel" aria-labelledby="settingsQccTab" hidden>
+            <p id="qccFeedback" class="integration-feedback" role="status" aria-live="polite"></p>
+            <section class="panel integration-card"><div class="integration-card-head"><div><h2>企查查接入</h2><p>用于企业主体核验和经营风险核查。</p></div><button type="button" class="text-button" data-integration-action="refresh-qcc">重新读取配置</button></div>
+              <form id="qccConfigForm" class="integration-form">
+                <label class="integration-check integration-wide"><input id="qccEnabled" type="checkbox">启用企查查核验</label>
+                <label>API Key<input id="qccApiKey" type="password" autocomplete="new-password" placeholder="留空保留"><small id="qccKeyState">未配置</small></label><label>Secret Key<input id="qccSecretKey" type="password" autocomplete="new-password" placeholder="留空保留"><small id="qccSecretState">未配置</small></label>
+                <label>请求超时（秒）<input id="qccTimeout" type="number" min="1" max="120" value="20" required></label><label>最大分页数<input id="qccMaxPages" type="number" min="1" max="1000" value="100" required></label><label>普通查询缓存（天）<input id="qccCacheDays" type="number" min="1" max="365" value="30" required></label>
+                <div class="integration-wide muted-note">服务地址固定为 api.qichacha.com。审核中的四项风险核验仍实时查询，保存配置不会产生查询费用。</div>
+                <details class="integration-wide"><summary>清除凭据</summary><p class="muted-note">清除凭据前请停用核验；对应审核项会显示待核验。</p><label class="integration-check"><input id="qccClearKey" type="checkbox">清除 API Key</label><label class="integration-check"><input id="qccClearSecret" type="checkbox">清除 Secret Key</label></details>
+                <div class="integration-actions integration-wide"><span id="qccConfigState" class="muted-note"></span><button type="submit" class="primary-button">保存配置</button></div>
+              </form>
+            </section>
+            <section class="panel integration-card"><div class="integration-card-head"><h2>接口覆盖与测试</h2><span class="muted-note">单项测试通过不代表全部核验完成</span></div><div id="qccInterfaceList"></div>
+              <form id="qccTestForm" class="integration-form"><label>测试接口<select id="qccTestApi"><option value="2001">企业主体核验 · 2001</option><option value="739">经营异常 · 739</option><option value="740">失信被执行人 · 740</option><option value="741">被执行人 · 741</option><option value="410">企业基本信息 · 410</option></select></label><label>企业名称或统一社会信用代码<input id="qccTestQuery" required minlength="2" maxlength="1000"></label><div class="integration-actions integration-wide"><span class="muted-note">使用当前表单凭据，只查询所选接口第一页，可能计费。</span><button type="submit" class="secondary-button">测试一次</button></div></form><div id="qccTestResult" class="integration-feedback" role="status" aria-live="polite"></div>
+            </section>
+          </div>
         </section>
       </main>
     </div>
@@ -294,6 +349,7 @@
     <script src="/assets/management.js?v=20261106.3" defer></script>
     <script src="/assets/charts.js?v=20261102.6" defer></script>
     <script src="/assets/settings.js?v=20261102.1" defer></script>
-    <script src="/assets/app.js?v=20261106.2" defer></script>
+    <script src="/assets/integrations.js?v=20261118.2" defer></script>
+    <script src="/assets/app.js?v=20261118.2" defer></script>
   </body>
 </html>

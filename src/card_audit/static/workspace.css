@@ -40,10 +40,6 @@ button, a, input, select, textarea, summary { touch-action: manipulation; }
 .source-card .text-button { color: #8cc3ff; }
 .sidebar footer { color: #9ab2c8; }
 
-.topbar { height: 82px; padding: 0 32px; border-bottom: 1px solid var(--line); background: #fff; box-shadow: none; backdrop-filter: none; }
-.topbar .eyebrow { margin-bottom: 3px; color: #687588; font-size: 11px; font-weight: 500; letter-spacing: 0; }
-.topbar h1 { color: #132235; font-size: 22px; letter-spacing: 0; }
-.reviewer { padding: 7px 11px; border: 1px solid #dce3ec; border-radius: 6px; color: #44546a; background: #f7f9fc; font-size: 12px; }
 .view { padding: 24px 32px 44px; }
 .panel { border: 1px solid var(--line); border-radius: 9px; background: #fff; box-shadow: var(--shadow); }
 .panel-head { min-height: 68px; padding: 16px 20px; }
@@ -126,8 +122,6 @@ dialog { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overscr
   .sidebar nav, .source-card { grid-column: 1; }
   .sidebar nav { margin-inline: -4px; }
   .nav-item { padding: 8px 10px; }
-  .topbar { height: auto; min-height: 72px; padding: 15px 18px; gap: 12px; }
-  .topbar h1 { font-size: 20px; }
   .view { padding: 18px 16px 36px; }
   #singleView > .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #singleView > .stats article { border-bottom: 1px solid #e5ebf2; }
@@ -141,7 +135,6 @@ dialog { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overscr
   .panel-head { gap: 12px; }
 }
 @media (max-width: 480px) {
-  .reviewer { display: none; }
   .audit-entry-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
   .audit-entry-controls .primary-button { grid-column: 1 / -1; }
   .source-card { flex-wrap: wrap; }
