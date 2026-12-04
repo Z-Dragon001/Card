@@ -28,7 +28,8 @@ class MaintenanceMiddleware:
 
     async def __call__(self, scope, receive, send):
         tracked = (scope['type'] == 'http' and scope['path'].startswith('/api/')
-                   and scope['path'] != '/api/operations/status')
+                   and scope['path'] != '/api/operations/status'
+                   and not scope['path'].startswith('/api/auth/'))
         if not tracked:
             return await self.app(scope, receive, send)
         with self.state.lock:

@@ -2,6 +2,33 @@ import pytest
 import os
 
 
+def test_cann_service_permissions_use_existing_device_groups_only(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from deploy.linux.card_audit_admin import host
+    group=SimpleNamespace(gr_name='HwHiAiUser',gr_gid=1001)
+    def by_name(name):
+        if name=='HwHiAiUser':return group
+        raise KeyError(name)
+    monkeypatch.setitem(sys.modules,'grp',SimpleNamespace(getgrnam=by_name,getgrgid=lambda gid:group))
+    assert 'HwHiAiUser' in host.accelerator_groups()
+    monkeypatch.setitem(sys.modules,'grp',SimpleNamespace(getgrnam=lambda name:(_ for _ in ()).throw(KeyError(name)),getgrgid=lambda gid:group))
+    assert host.accelerator_groups()==[]
+
+
+def test_configure_cann_refreshes_service_and_restarts_without_changing_model_data(monkeypatch):
+    from deploy.linux.card_audit_admin.cli import dispatch_existing
+    from argparse import Namespace
+    calls=[]
+    class Host:
+        def current_version(self):return '1.0.2'
+        def configure_cann(self):calls.append('configure');return {'configured':True}
+    class Manager:
+        def journal(self):return {'phase':'complete'}
+    assert dispatch_existing(Namespace(command='configure-cann'),Host(),Manager())=={'configured':True}
+    assert calls==['configure']
+
+
 def test_managed_port_parsing_is_independent_of_broken_application(tmp_path):
     from deploy.linux.card_audit_admin.host import read_port
     env = tmp_path/'.env'

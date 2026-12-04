@@ -62,8 +62,8 @@ class Deployment(Payload):
     check_id: str
     model_file: str = Field(default='', max_length=1000)
     model_name: str = Field(default='local-model', min_length=1, max_length=100, pattern=r'^[\w.\-]+$')
-    device: Literal['cpu', 'cuda'] = 'cpu'
-    gpu_index: int = Field(default=0, ge=0, le=15)
+    device: Literal['cpu', 'cuda', 'cann'] = 'cpu'
+    gpu_index: int = Field(default=0, ge=0, le=255)
     context_length: int = Field(default=4096, ge=512, le=131072)
     concurrency: int = Field(default=1, ge=1, le=8)
     port: int = Field(default=8091, ge=1024, le=65535)
@@ -74,4 +74,4 @@ class StopRequest(Payload):
 
 
 class RuntimeInstall(Payload):
-    backend: Literal['cpu','cuda'] = 'cpu'
+    backend: Literal['cpu','cuda','cann'] = 'cpu'

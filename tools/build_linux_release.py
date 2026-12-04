@@ -63,6 +63,11 @@ def copy_resources(repo, stage):
         if src.is_symlink(): raise ValueError('发布资源不能是链接')
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
+    extension = repo/'browser_extension'
+    for source in tree_files(extension):
+        dest = stage/'browser_extension'/source.relative_to(extension)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, dest)
     admin = repo/'deploy/linux/card_audit_admin'
     for source in tree_files(admin):
         if source.suffix != '.py': continue

@@ -271,11 +271,10 @@ class SyncStore:
                        (iso(utcnow()-timedelta(seconds=2*settings.history_interval_seconds)),settings.start_date.isoformat() if settings.start_date else '9999',today_cn().isoformat())).fetchone()[0]
         from .quality import sync_metadata
         reference_pending=0
-        for row in c.execute("SELECT a.status,a.record_json,s.* FROM applications a LEFT JOIN application_sync s ON a.business_type=s.business_type AND a.application_no=s.application_no WHERE a.business_type='NEW' AND a.status IN ('已处理','制卡中')"):
+        for row in c.execute("SELECT a.status,json_extract(a.record_json,'$.operator_request_state') AS operator_request_state,s.* FROM applications a LEFT JOIN application_sync s ON a.business_type=s.business_type AND a.application_no=s.application_no WHERE a.business_type='NEW' AND a.status IN ('已处理','制卡中')"):
             if not row['quality_json']:reference_pending+=1;continue
             meta=sync_metadata(row,settings,row['status'])
-            record=json.loads(row['record_json'])
-            if meta['quality'].get('DETAIL')!='COMPLETE' or 'DETAIL' in meta['expired_components'] or (record.get('operator_request_state')=='REQUESTED' and
+            if meta['quality'].get('DETAIL')!='COMPLETE' or 'DETAIL' in meta['expired_components'] or (row['operator_request_state']=='REQUESTED' and
                 (meta['quality'].get('OPERATORS')!='COMPLETE' or 'OPERATORS' in meta['expired_components'])):reference_pending+=1
         return {'live_enabled':bool(setting_row['live_enabled']),'reference_version':str(revision),
                 'reference_coverage_complete':bool(expected and days>=expected and not reference_pending and 'NEW' in settings.business_types and {'已处理','制卡中'}<=set(settings.statuses)),

@@ -118,7 +118,7 @@ def parser():
     rollback = commands.add_parser('rollback')
     rollback.add_argument('version')
     rollback.add_argument('--wait', type=int, default=300)
-    for name in ('status','recover','uninstall'): commands.add_parser(name)
+    for name in ('status','recover','uninstall','configure-cann'): commands.add_parser(name)
     logs = commands.add_parser('logs'); logs.add_argument('--lines', type=int, default=100)
     return result
 
@@ -135,6 +135,7 @@ def dispatch_existing(args, host, manager):
         return manager.deploy(args.version, rollback=True, timeout=args.wait)
     if manager.journal().get('phase') not in {None,'complete','recovered','cancelled'}:
         raise ValueError('请先 recover 处理未完成更新，再卸载')
+    if args.command=='configure-cann':return host.configure_cann()
     host.uninstall()
     return {'message':'服务和程序已卸载；配置、模型、数据、备份及恢复工具保留在 /opt/card-audit'}
 

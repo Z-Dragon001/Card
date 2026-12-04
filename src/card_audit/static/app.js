@@ -34,6 +34,7 @@ async function api(path, options = {}) {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
+    if (response.status === 401) window.location.assign('/login');
     throw new Error(typeof body.detail === "string" ? body.detail : body.detail ? "输入参数格式不正确，请检查日期和字段" : `请求失败（${response.status}）`);
   }
   return response.json();

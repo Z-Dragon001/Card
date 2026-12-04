@@ -15,6 +15,8 @@ uv run --extra spider card-audit
 
 打开 [审核工作台](http://127.0.0.1:8010/)；[接口文档](http://127.0.0.1:8010/docs)。已有 `.venv` 时也可直接执行 `.venv\Scripts\python.exe -m card_audit.main`。首次安装浏览器驱动需要能访问相应下载源，后续使用本机 Selenium 缓存。仅使用历史工作簿时可以不安装 `spider` 依赖组。缺少某类业务数据时显示真实零值。
 
+首次启动时使用管理员账号 `root`、初始密码 `123456` 登录。登录后可在“设置 → 账号安全”修改密码；新密码至少 8 个字符，修改后需重新登录。账号凭据独立保存在审核数据库同目录的认证数据库中。
+
 默认配置：
 
 ```dotenv
@@ -174,7 +176,7 @@ CARD_AUDIT_LLM_ALLOW_RAW_PII=false
 
 ## 模型与企查查设置
 
-重启服务后进入“设置”，选择“模型配置”或“企查查配置”。模型接入仅有**本地部署、外部 API**两种方式。管理页面目前需要在运行审核系统的主机上，通过 `localhost` 或 `127.0.0.1` 打开。
+重启服务后进入“设置”，选择“模型配置”或“企查查配置”。模型接入仅有**本地部署、外部 API**两种方式。从 1.0.1 起，可通过 `http://服务器IP:端口` 直接管理设置，也保留 `localhost` 和 `127.0.0.1` 访问方式。使用管理员账号登录后，可修改共享配置、测试接口和启停模型；用网络访问范围控制使用者。跨站请求和任意 DNS 域名访问仍被拒绝。
 
 ```powershell
 uv run --extra spider card-audit
@@ -186,7 +188,7 @@ uv run --extra spider card-audit
 
 请从项目根目录运行服务；两类文件目录均以启动时的项目根目录为准，服务部署需要固定工作目录，特殊部署可通过 `CARD_AUDIT_PROJECT_DIR` 指定根目录。安装记录和模型选择使用相对文件标识。Windows 项目搬到 Linux 后须重新安装对应平台的运行组件，并重新部署校验模型，不能复用 Windows 可执行文件。旧版在任意路径部署的模型，请先放入 `models` 再选择部署。
 
-Linux 自动安装使用上游 Ubuntu 构建：CPU x64 基于 Ubuntu 22.04，CPU ARM64 和 CUDA 基于 Ubuntu 24.04，需要兼容的系统库；CUDA 还需匹配的 NVIDIA 驱动。其他发行版可将为该主机编译的 `llama-server` 及依赖放入 `runtime/llama`，赋予执行权限后部署。管理接口仍限定本机访问；远程 Linux 可通过 SSH 本地端口转发后，在浏览器访问 `localhost`。上游构建详情见[官方发布流程](https://github.com/ggml-org/llama.cpp/blob/master/.github/workflows/release.yml)。
+Linux 自动安装使用上游 Ubuntu 构建：CPU x64 基于 Ubuntu 22.04，CPU ARM64 和 CUDA 基于 Ubuntu 24.04，需要兼容的系统库；CUDA 还需匹配的 NVIDIA 驱动。其他发行版可将为该主机编译的 `llama-server` 及依赖放入 `runtime/llama`，赋予执行权限后部署。通过局域网 IP 管理时，检测、部署和运行仍发生在审核服务器上。上游构建详情见[官方发布流程](https://github.com/ggml-org/llama.cpp/blob/master/.github/workflows/release.yml)。
 
 “同时生成请求数”默认 **1**：表示模型同时生成多少个结果，多出的请求排队；增大会占用更多内存/显存，与批量审核线程数不同。
 
@@ -239,3 +241,7 @@ node --check src/card_audit/static/charts.js
 ## Linux 服务器安装与更新
 
 已提供 Ubuntu 22.04 ARM64 的独立运行环境打包工具和服务器安装器，支持 systemd 托管、HTTPS 更新、本地包更新、维护模式、一致性备份与失败恢复。操作流程、目录和目标机验收范围见 [Linux 安装与更新说明](deploy/linux/README.md)。正式安装包须在匹配的 ARM64 构建机生成并完成服务器验收；不使用 Windows `.venv` 打包。
+
+1.0.2 增加昇腾 CANN 本地模型后端，支持检测设备、编译或导入运行器、选择 GGUF 模型、部署验证与启动停止。升级步骤、运行器和模型目录、支持格式及服务器验收方法见 [昇腾升级说明](docs/deployment/1.0.2-昇腾升级说明.txt)。应用包不包含 CANN 驱动、预编译 NPU 运行器及模型权重。
+
+1.0.3 修复 Qwen3 思考模式耗尽 JSON 验证预算及 CANN 卸载日志格式误判。本地启动默认 `--reasoning off`，验证使用 512 token 并在截断或空内容时重试一次；页面展示 NPU 证据，缺少特定日志时警告而非阻止使用。现有模型与 CANN 组件可直接复用，见 [1.0.3 升级说明](docs/deployment/1.0.3-部署验证修复说明.txt)。

@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "name": "制卡审核助手",
-  "version": "0.1.2",
-  "description": "在中国电子口岸业务页面显示本地制卡审核助手。",
-  "permissions": [],
+  "version": "0.1.4",
+  "description": "在中国电子口岸业务页面显示制卡审核助手，审核服务地址在本配置文件中设置。",
+  "permissions": [
+    "storage"
+  ],
   "host_permissions": [
     "http://127.0.0.1:8010/*"
   ],

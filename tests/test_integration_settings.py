@@ -116,6 +116,62 @@ def test_cross_origin_control_rejected(integration_app):
     assert result.status_code==403
 
 
+@pytest.mark.parametrize('base_url', ['http://192.168.1.158:8010', 'http://10.10.0.8:8080', 'http://[fd00::10]:8010'])
+def test_lan_browser_can_read_model_qcc_and_runtime_settings(integration_app, base_url):
+    app, _ = integration_app
+    # Real remote peer and numeric Host, matching a browser opened on another PC.
+    # Supply the actual Host header; this also avoids TestClient's IPv6 URL parser limitation.
+    with TestClient(app, base_url='http://192.168.1.158:8010',
+                    headers={'Host':base_url.removeprefix('http://')}, client=('192.168.1.20', 50000)) as client:
+        for path in ('/api/settings/models', '/api/settings/qcc', '/api/models/runtime', '/api/models/catalog'):
+            result = client.get(path)
+            assert result.status_code == 200, (path, result.text)
+        assert client.get('/api/settings/models').json()['sources'] == ['local', 'external']
+
+
+def test_lan_browser_can_save_configuration_without_exposing_secrets(integration_app):
+    app, _ = integration_app
+    with TestClient(app, base_url='http://192.168.1.158:8010', client=('192.168.1.20', 50000)) as client:
+        headers = {'Origin':'http://192.168.1.158:8010', 'Sec-Fetch-Site':'same-origin'}
+        saved = client.put('/api/settings/models', json=external(), headers=headers)
+        assert saved.status_code == 200
+        assert 'test-secret-xyz' not in saved.text
+        models = client.get('/api/settings/models').json()
+        assert models['external']['api_key_set'] is True
+        assert models['external']['model'] == 'test-model'
+        assert models['active_source'] is None
+        saved = client.put('/api/settings/qcc', headers=headers,
+            json={'version':0,'enabled':True,'api_key':'lan-qcc-key','secret_key':'lan-qcc-secret'})
+        assert saved.status_code == 200
+        assert 'lan-qcc-key' not in saved.text and 'lan-qcc-secret' not in saved.text
+        assert client.get('/api/settings/qcc').json()['enabled'] is True
+
+
+@pytest.mark.parametrize('headers', [
+    {'Origin':'http://unrelated.example'},
+    {'Origin':'http://192.168.1.158:8011'},
+    {'Origin':'null'},
+    {'Sec-Fetch-Site':'cross-site'},
+])
+def test_lan_browser_rejects_cross_origin_writes_without_changing_config(integration_app, headers):
+    app, _ = integration_app
+    with TestClient(app, base_url='http://192.168.1.158:8010', client=('192.168.1.20', 50000)) as client:
+        result = client.put('/api/settings/models', json=external(), headers=headers)
+        assert result.status_code == 403
+        unchanged = app.state.integrations.store.models()
+        assert unchanged['version'] == 0
+        assert unchanged['external']['api_key_set'] is False
+
+
+@pytest.mark.parametrize('name', ['rebind.example', '192.168.1.158.rebind.example'])
+def test_remote_settings_reject_dns_rebinding_hosts(integration_app, name):
+    app, _ = integration_app
+    with TestClient(app, base_url=f'http://{name}:8010', client=('192.168.1.20', 50000)) as client:
+        result = client.put('/api/settings/models', json=external(), headers={'Origin':f'http://{name}:8010'})
+        assert result.status_code == 403
+        assert app.state.integrations.store.models()['version'] == 0
+
+
 def test_deployment_requires_hardware_check(integration_app):
     _, client=integration_app
     result=client.post('/api/models/deployments',json={'check_id':'missing','model_path':'missing.gguf',

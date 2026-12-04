@@ -11,20 +11,17 @@ from .store import ConfigurationConflict
 
 
 def guard(request: Request):
-    # The current application has no user login. Only the backend host may manage
-    # credentials, executable paths, downloads, and child processes.
-    host=request.client.host if request.client else ''
-    try:local=ipaddress.ip_address(host).is_loopback
-    except ValueError:local=host=='testclient'
-    if not local:raise HTTPException(403,'请在运行审核系统的主机上打开设置管理模型和凭据')
+    # Settings are shared with everyone who can reach this instance. No login is
+    # required; retain browser same-origin checks and numeric hosts against rebinding.
     origin=request.headers.get('origin')
     if origin and origin.rstrip('/')!=str(request.base_url).rstrip('/'):
         raise HTTPException(403,'设置操作只能从本审核工作台发起')
     if request.headers.get('sec-fetch-site')=='cross-site':raise HTTPException(403,'不允许跨站访问设置')
-    # Block DNS-rebinding hostnames while supporting localhost, IPv4/IPv6 and tests.
+    # Allow the server's IP address as well as local access, without trusting arbitrary DNS names.
     name=urlsplit(str(request.base_url)).hostname
-    if name not in {'localhost','127.0.0.1','::1','testserver'}:
-        raise HTTPException(403,'请通过 localhost 或 127.0.0.1 打开本机设置')
+    if name not in {'localhost','testserver'}:
+        try:ipaddress.ip_address(name)
+        except ValueError:raise HTTPException(403,'请通过服务器 IP 地址或 localhost 打开设置') from None
     return request.app.state.integrations
 
 

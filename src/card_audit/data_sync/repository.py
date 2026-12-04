@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime
+from types import SimpleNamespace
 
-from card_audit.models import ApplicationRecord
-from card_audit.normalization import identifier
+from card_audit.models import ApplicationRecord, BusinessType
+from card_audit.normalization import identifier, parse_datetime
 from card_audit.review_state import application_fingerprint
 from .models import BUSINESSES,STATUSES,CARD_COMPLETED_STATUSES
 from .normalization import normalize_fields
@@ -115,6 +117,49 @@ class BusinessRepository:
                 record.sync_metadata['reference_coverage_complete']=state['sync_context']['reference_coverage_complete']
                 records.append(record)
         return records,state
+
+    @staticmethod
+    def _analytics_records(c):
+        rows=c.execute('''SELECT business_type,application_no,credit_code,status,application_time,
+            company_address,region_address FROM applications''').fetchall()
+        def application_time(value):
+            parsed=parse_datetime(value)
+            if parsed is not None or not value:return parsed
+            try:return datetime.fromisoformat(str(value).replace('Z','+00:00'))
+            except ValueError:return None
+        return [SimpleNamespace(business_type=BusinessType(row['business_type']),
+            application_no=row['application_no'],unified_social_credit_code=row['credit_code'],
+            application_status=row['status'],application_time=application_time(row['application_time']),
+            company_address=row['company_address'],company_address_region=row['region_address']) for row in rows]
+
+    def read_analytics_snapshot(self,keys):
+        """Read compact statistics and audited full records from one SQLite snapshot."""
+        keys=list(dict.fromkeys((kind.value if isinstance(kind,BusinessType) else str(kind),str(no)) for kind,no in keys))
+        with self.store.connect() as c:
+            c.execute('BEGIN')
+            analytics=self._analytics_records(c)
+            if not keys:return analytics,{}
+            state=dict(c.execute('SELECT * FROM business_state WHERE id=1').fetchone())
+            state['sync_context']=self.store.review_context(c)
+            from .models import SyncSettings
+            settings=SyncSettings.model_validate_json(c.execute('SELECT settings_json FROM sync_settings WHERE id=1').fetchone()[0])
+            records={}
+            for offset in range(0,len(keys),400):
+                chunk=keys[offset:offset+400]
+                where=' OR '.join('(a.business_type=? AND a.application_no=?)' for _ in chunk)
+                params=[value for pair in chunk for value in pair]
+                rows=c.execute(f'''SELECT a.record_json,s.* FROM applications a LEFT JOIN application_sync s
+                    ON a.business_type=s.business_type AND a.application_no=s.application_no WHERE {where}''',params).fetchall()
+                for row in rows:
+                    record=ApplicationRecord.model_validate_json(row['record_json'])
+                    if row['quality_json'] is not None:
+                        from .quality import sync_metadata
+                        record.sync_metadata=sync_metadata(row,settings,record.application_status,state['reference_revision'],state['sync_context']['live_enabled'])
+                    record.sync_metadata['reference_version']=str(state['reference_revision'])
+                    record.sync_metadata['live_enabled']=state['sync_context']['live_enabled']
+                    record.sync_metadata['reference_coverage_complete']=state['sync_context']['reference_coverage_complete']
+                    records[(record.business_type,record.application_no)]=record
+            return analytics,records
 
     def get_record(self,business_type,application_no,include_context=False):
         with self.store.connect() as c:

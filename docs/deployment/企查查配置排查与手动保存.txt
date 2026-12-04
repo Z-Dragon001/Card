@@ -1,0 +1,69 @@
+企查查：保存后仍提示 Key 或 SecretKey 未配置的排查方法
+
+一、这条提示的含义
+
+当前版本在准备查询时，如果客户端没有 Key 或 SecretKey，就直接返回此提示，尚未请求企查查服务器。因此这条提示本身不能说明是额度、套餐权限、网络或密钥错误。
+系统停用企查查时也会构造一个不带密钥的客户端，所以“已保存密钥但未启用”同样会显示这条提示。该文案未区分“停用”和“未填写”，容易误解。
+审核详情展示的是当次审核保存的证据。之后保存配置不会改写旧结果；保存前启动的批次也保持该批次取得的配置快照。
+仅凭截图不能确认服务器当前属于哪一种情况，应先检查实际状态。
+
+二、先看状态，不需要提供真实密钥
+
+在同一个系统地址打开：
+  http://服务器IP:8010/api/settings/qcc
+
+或者在服务器复制本目录的 qcc_configure.py 后运行：
+  python3 qcc_configure.py
+
+正常启用应为：
+  enabled: true
+  api_key_set: true
+  secret_key_set: true
+
+enabled=false：密钥可以已经保存，但核验被停用；回到“设置 → 企查查配置”，勾选“启用企业核验”后保存。
+任一 key_set=false：对应密钥未保存在当前实例的配置中，重新填写并保存。
+三项均为 true：重新发起一次审核，确认详情顶部核验时间更新；不要只刷新原来的历史结果。可先在设置页面测试一个已开通接口，注意它会产生实际接口调用。
+如果新审核仍提示未配置，记录这三个状态、配置 version 和新审核时间继续定位，不需要发送密钥。
+
+三、服务器终端手动配置（推荐）
+
+前提：审核服务正在运行。工具仅使用 Python 3 标准库，不需要安装依赖，不需要重启服务。
+执行：
+  python3 qcc_configure.py --configure
+
+依提示输入 API Key 和 Secret Key，输入不会显示在终端。
+已有值时可留空保留；两项都已保存时，两次回车即可保留密钥并启用企查查。
+它调用审核系统自己的配置接口，由应用加密保存到原数据库，同时保留原超时、分页和缓存设置；不会直接调用企查查付费接口。
+如果服务器访问地址或端口不同，使用：
+  python3 qcc_configure.py --base-url http://服务器IP:8010 --configure
+
+成功后确认三个状态为 true，再重新审核。不要把真实密钥写到命令参数或发送给别人。
+
+四、实际保存位置与 .env 的关系
+
+默认 Linux 安装路径：
+  /opt/card-audit/shared/data/integrations/settings.db
+  /opt/card-audit/shared/data/integrations/keys/master.key
+
+settings.db 是 SQLite 数据库，不是可用 nano 修改的文本文件。企查查位于 settings 表的 kind=qcc 记录，凭据为密文；模型设置也在同一数据库。
+请勿用明文直接覆盖 payload，也不要为重置企查查删除整个数据库或密钥文件。
+
+还未通过页面或工具保存过企查查配置时，可在以下文件提供初始值：
+  /opt/card-audit/shared/.env
+
+变量名称：
+  CARD_AUDIT_QCC_API_KEY=你的API_Key
+  CARD_AUDIT_QCC_SECRET_KEY=你的Secret_Key
+  CARD_AUDIT_QCC_TIMEOUT_SECONDS=20
+  CARD_AUDIT_QCC_MAX_PAGES=100
+
+只修改或添加相关行，保留原 IP、端口及其他配置；同一个变量不要重复。
+修改初始环境配置后执行：
+  sudo systemctl restart card-audit
+
+但如果数据库已经保存过 qcc 记录，数据库优先，修改 .env 不会覆盖它。对于“已经在网页保存过”的情况，应使用第三节工具或网页重新保存，而不是继续修改 .env。
+
+五、验证范围
+
+本工具与配置、企业审核相关回归共 60 项通过。已复现“保存密钥但停用时仍提示未配置”，并验证手动保存启用后，新审核取得已保存凭据。
+没有读取真实服务器密钥，没有连接远程服务器，也没有发起企查查付费查询。服务器当前具体原因仍以状态检查和新审核结果为准。

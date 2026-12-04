@@ -6,8 +6,8 @@
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
     <link rel="stylesheet" href="/assets/styles.css?v=20261118.1" />
-    <link rel="stylesheet" href="/assets/workspace.css?v=20261118.1" />
-    <link rel="stylesheet" href="/assets/integrations.css?v=20261118.2" />
+    <link rel="stylesheet" href="/assets/workspace.css?v=20261201.1" />
+    <link rel="stylesheet" href="/assets/integrations.css?v=20261201.1" />
   </head>
   <body>
     <a class="skip-link" href="#mainContent">跳转到主要内容</a>
@@ -202,6 +202,7 @@
             <button id="settingsDataTab" type="button" role="tab" aria-controls="settingsDataPanel" aria-selected="true" data-settings-tab="data">数据对齐</button>
             <button id="settingsModelsTab" type="button" role="tab" aria-controls="settingsModelsPanel" aria-selected="false" data-settings-tab="models">模型配置</button>
             <button id="settingsQccTab" type="button" role="tab" aria-controls="settingsQccPanel" aria-selected="false" data-settings-tab="qcc">企查查配置</button>
+            <button id="settingsAccountTab" type="button" role="tab" aria-controls="settingsAccountPanel" aria-selected="false" data-settings-tab="account">账号安全</button>
           </nav>
           <div id="settingsDataPanel" role="tabpanel" aria-labelledby="settingsDataTab">
           <section class="panel sync-control-panel">
@@ -257,27 +258,29 @@
             <div id="localModelPane">
               <section class="panel integration-card"><div class="integration-card-head"><div><h2>本地模型</h2><p>模型部署在运行审核系统的这台电脑或服务器上。</p></div><span id="localRuntimeState" class="integration-badge">读取中</span></div>
                 <div id="localRuntimeInfo" class="integration-facts"></div>
+                <div id="modelOffloadEvidence" hidden aria-live="polite"></div>
                 <div class="integration-actions"><button id="localStart" type="button" class="primary-button" data-integration-action="start">启动模型</button><button id="localStop" type="button" class="secondary-button" data-integration-action="stop">停止模型</button><button id="localForceStop" type="button" class="danger-button" data-integration-action="force-stop" hidden>强制停止</button><button id="localTest" type="button" class="secondary-button" data-integration-action="test-local">测试生成</button></div>
                 <div class="integration-actions"><label class="integration-check"><input id="modelAutoStart" type="checkbox">随审核系统启动模型</label><button type="button" class="text-button" data-integration-action="save-local">保存启动设置</button></div>
-                <p class="muted-note">启动成功后，新审核自动使用本地模型。停止时等待当前生成请求结束，模型文件会保留。</p>
+                <p class="muted-note">启动成功后，新审核自动使用本地模型。本地模型默认关闭思考模式。停止时等待当前生成请求结束，模型文件会保留。</p>
                 <details><summary>运行日志</summary><pre id="modelRuntimeLog" class="integration-log">暂无日志</pre></details>
               </section>
               <section class="panel integration-card"><div class="integration-card-head"><div><h2>检查设备与部署</h2><p>先检测硬件，再准备运行组件和模型文件。</p></div><button type="button" class="secondary-button" data-integration-action="hardware">检测硬件</button></div>
                 <div id="modelHardware" class="integration-facts"><p class="muted-note">尚未检测。设备信息来自审核服务器，而非浏览器所在设备。</p></div>
                 <form id="modelDeployForm" class="integration-form">
                   <div class="integration-wide integration-runtime-status"><span id="runtimeInstallState" class="integration-badge">读取运行环境…</span><span id="runtimePlatform" class="muted-note"></span><small>系统自动匹配 Windows / Linux，安装位置由系统管理。</small></div>
-                  <div class="integration-runtime-install integration-wide"><label>运行组件类型<select id="runtimeBackend"><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option></select></label><button type="button" class="secondary-button" data-integration-action="install">安装运行组件</button></div>
+                  <div class="integration-runtime-install integration-wide"><label>运行组件类型<select id="runtimeBackend"><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option><option value="cann">昇腾 CANN（Linux）</option></select></label><button type="button" class="secondary-button" data-integration-action="install">安装运行组件</button></div>
+                  <p id="cannInstallHint" class="muted-note integration-wide" hidden>优先识别已放入的组件或离线包；否则下载并编译 CANN 运行器。首次构建需服务器已有 CANN Toolkit、git、cmake 和 C++ 编译工具，安装进度及原因可在下方查看。</p>
                   <div class="integration-wide integration-model-select"><label>选择模型<select id="localModelFile" required><option value="">正在读取模型列表…</option></select><small id="modelCatalogHint">将单文件 GGUF 模型放入项目的 models 文件夹，然后刷新列表。</small></label><button type="button" class="secondary-button" data-integration-action="refresh-catalog">刷新模型列表</button></div>
                   <label>模型名称<input id="localModelName" value="local-model" required pattern="[A-Za-z0-9_.\-]+" maxlength="100"></label>
-                  <label>推理设备<select id="localDevice"><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU（需检测通过）</option></select></label>
-                  <label>GPU 序号<input id="localGpuIndex" type="number" min="0" max="15" value="0"></label>
+                  <label>推理设备<select id="localDevice"><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU（需检测通过）</option><option value="cann">昇腾 NPU（需检测通过）</option></select></label>
+                  <label><span id="localDeviceIndexLabel">设备序号</span><input id="localGpuIndex" type="number" min="0" max="255" value="0"><small id="localDeviceIndexHint">使用硬件检测结果中的设备序号。</small></label>
                   <label>每个请求的上下文长度<select id="localContext"><option value="2048">2,048 tokens</option><option value="4096" selected>4,096 tokens</option><option value="8192">8,192 tokens</option><option value="16384">16,384 tokens</option></select></label>
                   <label>同时生成请求数<input id="localConcurrency" type="number" min="1" max="8" value="1"><small>模型同时处理几个请求，其余排队；越大通常越占内存和显存，建议从 1 开始。</small></label>
                   <label>本机服务端口<input id="localPort" type="number" min="1024" max="65535" value="8091"></label>
                   <div class="integration-wide integration-actions"><span class="muted-note">部署前会复查资源；完成临时启动与生成检查后，模型保持停止。</span><button id="modelDeployButton" type="submit" class="primary-button" disabled>部署并验证</button></div>
                 </form>
               </section>
-              <section id="modelTaskPanel" class="panel integration-card" hidden><div class="integration-card-head"><h2>部署与运行任务</h2><button type="button" class="text-button" data-integration-action="cancel-task">取消当前任务</button></div><div id="modelTaskStatus" role="status" aria-live="polite"></div><progress id="modelTaskProgress" max="100" value="0" hidden></progress><div id="modelTaskHistory"></div></section>
+              <section id="modelTaskPanel" class="panel integration-card" hidden><div class="integration-card-head"><h2>部署与运行任务</h2><button type="button" class="text-button" data-integration-action="cancel-task">取消当前任务</button></div><div id="modelTaskStatus" role="status" aria-live="polite"></div><progress id="modelTaskProgress" max="100" value="0" hidden></progress><div id="modelTaskHistory"></div><details><summary>CANN 组件安装日志</summary><pre id="cannInstallLog" class="integration-log">暂无日志</pre></details></section>
             </div>
             <div id="externalModelPane" hidden><section class="panel integration-card"><div class="integration-card-head"><div><h2>外部模型 API</h2><p>接入支持 OpenAI 兼容协议的服务。</p></div><span id="externalSavedState" class="integration-badge">未保存</span></div>
               <form id="externalModelForm" class="integration-form">
@@ -306,6 +309,17 @@
             </section>
             <section class="panel integration-card"><div class="integration-card-head"><h2>接口覆盖与测试</h2><span class="muted-note">单项测试通过不代表全部核验完成</span></div><div id="qccInterfaceList"></div>
               <form id="qccTestForm" class="integration-form"><label>测试接口<select id="qccTestApi"><option value="2001">企业主体核验 · 2001</option><option value="739">经营异常 · 739</option><option value="740">失信被执行人 · 740</option><option value="741">被执行人 · 741</option><option value="410">企业基本信息 · 410</option></select></label><label>企业名称或统一社会信用代码<input id="qccTestQuery" required minlength="2" maxlength="1000"></label><div class="integration-actions integration-wide"><span class="muted-note">使用当前表单凭据，只查询所选接口第一页，可能计费。</span><button type="submit" class="secondary-button">测试一次</button></div></form><div id="qccTestResult" class="integration-feedback" role="status" aria-live="polite"></div>
+            </section>
+          </div>
+          <div id="settingsAccountPanel" class="integration-panel" role="tabpanel" aria-labelledby="settingsAccountTab" hidden>
+            <section class="panel integration-card account-security-card">
+              <div class="integration-card-head"><div><h2>修改登录密码</h2><p>当前登录账户：<strong>root</strong>。更新密码后需要重新登录。</p></div><span class="integration-badge running">账户已登录</span></div>
+              <form id="accountPasswordForm" class="integration-form account-password-form">
+                <label>当前密码<input id="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
+                <label>新密码<input id="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"><small>至少 8 个字符。</small></label>
+                <label>确认新密码<input id="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+                <div class="integration-actions integration-wide"><p id="accountPasswordFeedback" class="integration-feedback" role="status" aria-live="polite"></p><button id="logoutButton" type="button" class="secondary-button">退出登录</button><button id="saveAccountPassword" type="submit" class="primary-button">保存新密码</button></div>
+              </form>
             </section>
           </div>
         </section>
@@ -349,7 +363,8 @@
     <script src="/assets/management.js?v=20261106.3" defer></script>
     <script src="/assets/charts.js?v=20261102.6" defer></script>
     <script src="/assets/settings.js?v=20261102.1" defer></script>
-    <script src="/assets/integrations.js?v=20261118.2" defer></script>
-    <script src="/assets/app.js?v=20261118.2" defer></script>
+    <script src="/assets/integrations.js?v=20261201.1" defer></script>
+    <script src="/assets/app.js?v=20261201.1" defer></script>
+    <script src="/assets/auth.js?v=20261201.1" defer></script>
   </body>
 </html>

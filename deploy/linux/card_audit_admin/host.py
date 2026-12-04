@@ -2,6 +2,7 @@
 import json
 import os
 import platform
+import re
 import shutil
 import shlex
 import socket
@@ -17,6 +18,23 @@ UNIT = 'card-audit.service'
 ROOT = Path('/opt/card-audit')
 UNIT_PATH = Path('/etc/systemd/system')/UNIT
 WRAPPER = Path('/usr/local/bin/card-audit-admin')
+
+
+def accelerator_groups():
+    """Reuse installed device groups; do not alter drivers or device permissions."""
+    import grp
+    groups=set()
+    try:
+        group=grp.getgrnam('HwHiAiUser')
+        if group.gr_gid:groups.add(group.gr_name)
+    except KeyError:pass
+    for path in [*Path('/dev').glob('davinci*'),Path('/dev/devmm_svm'),Path('/dev/hisi_hdc')]:
+        if not path.exists() or not path.is_char_device():continue
+        try:
+            group=grp.getgrgid(path.stat().st_gid)
+            if group.gr_gid and re.fullmatch(r'[a-zA-Z_][\w-]*',group.gr_name):groups.add(group.gr_name)
+        except (KeyError,OSError):continue
+    return sorted(groups)
 
 
 def read_port(env):
@@ -128,6 +146,8 @@ ReadWritePaths=/opt/card-audit/shared/data /opt/card-audit/shared/models /opt/ca
 [Install]
 WantedBy=multi-user.target
 '''
+        groups=accelerator_groups()
+        if groups:content=content.replace('Group=card-audit\n','Group=card-audit\nSupplementaryGroups='+' '.join(groups)+'\n')
         if UNIT_PATH.exists() and not UNIT_PATH.read_text().startswith('# Managed by card-audit installer'):
             raise ValueError('已有同名系统服务，拒绝覆盖')
         UNIT_PATH.write_text(content); UNIT_PATH.chmod(0o644)
@@ -170,7 +190,7 @@ WantedBy=multi-user.target
                 'cpu_count':os.cpu_count(), 'memory_bytes':os.sysconf('SC_PHYS_PAGES')*os.sysconf('SC_PAGE_SIZE'),
                 'ascend_detected':Path('/usr/local/Ascend').exists(),
                 'npu_smi_available':bool(shutil.which('npu-smi')),
-                'note':'仅记录环境；不更改昇腾组件，尚未包含 CANN 模型后端适配'}
+                'note':'仅记录环境；CANN 后端在模型设置中单独检测、准备组件和验证；不更改驱动或 Toolkit'}
         if info['npu_smi_available']:
             try:
                 result = subprocess.run(['npu-smi','info'], capture_output=True, text=True, timeout=10)
@@ -178,6 +198,25 @@ WantedBy=multi-user.target
                 info['npu_info_ok'] = result.returncode == 0
             except (OSError, subprocess.TimeoutExpired): info['npu_info_ok'] = False
         atomic_json(self.root/'state/hardware.json', info)
+
+    def configure_cann(self):
+        current=self.current_version()
+        if not current:raise ValueError('请先安装审核系统')
+        marker=self.root/'state/maintenance'
+        if marker.exists():raise ValueError('系统处于维护状态，请先完成更新或恢复')
+        # Gate new business before draining, then refresh the service's device groups.
+        atomic_json(marker,{'maintenance':True});marker.chmod(0o644)
+        stopped=False
+        try:
+            self.drain(300)
+            self.prepare()
+            self.stop();stopped=True
+        finally:
+            marker.unlink(missing_ok=True);sync_dir(marker.parent)
+            if stopped:self.start()
+        self.wait_ready(current,maintenance=False)
+        return {'configured':True,'device_groups':accelerator_groups(),
+                'message':'已刷新服务的昇腾设备组权限并重启审核系统；请在模型配置中检测硬件'}
 
     def status(self):
         self.port = read_port(self.root/'shared/.env')

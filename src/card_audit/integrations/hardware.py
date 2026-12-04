@@ -57,6 +57,8 @@ def detect_hardware(directory: Path):
     except OSError:
         result['disk']={};result['errors'].append('模型目录不可写或磁盘信息不可读')
     result['gpu']=detect_gpus()
+    from .cann import detect_npus
+    result['npu']=detect_npus()
     result['cpu_usable']=not result['errors']
     return result
 
@@ -93,12 +95,24 @@ def inspect_gguf(path: Path):
                 return None
             raise ValueError('不支持的 GGUF 字段类型')
         if read(4)!=b'GGUF' or number('I') not in {2,3}:raise ValueError('文件不是受支持的 GGUF 模型')
-        number('Q')
+        tensors=number('Q')
+        if not 0<tensors<=200_000:raise ValueError('GGUF 不包含有效模型权重张量，不能使用词表测试文件')
         count=number('Q')
         if count>100_000:raise ValueError('GGUF 元数据异常')
         for _ in range(count):
             key=string();item=value(number('I'))
             if item is not None:metadata[key]=item
+        offsets=[]
+        for _ in range(tensors):
+            string();dimensions=number('I')
+            if not 1<=dimensions<=4:raise ValueError('GGUF 张量维度异常')
+            for _ in range(dimensions):
+                if number('Q')<=0:raise ValueError('GGUF 张量尺寸异常')
+            number('I');offsets.append(number('Q'))
+        alignment=metadata.get('general.alignment',32)
+        if not isinstance(alignment,int) or alignment<=0 or alignment>1024**2:raise ValueError('GGUF 对齐信息异常')
+        data_start=((stream.tell()+alignment-1)//alignment)*alignment
+        if any(data_start+offset>=size for offset in offsets):raise ValueError('GGUF 权重数据截断或缺失')
     if int(metadata.get('split.count',1))>1:raise ValueError('当前版本请导入单文件 GGUF，不能只部署分片中的一个文件')
     architecture=metadata.get('general.architecture','')
     def positive(key,fallback=None):
@@ -107,7 +121,7 @@ def inspect_gguf(path: Path):
         return int(item)
     heads=positive('attention.head_count')
     dim=positive('embedding_length')//heads
-    return dict(architecture=architecture,weight_bytes=size,layers=positive('block_count'),
+    return dict(architecture=architecture,weight_bytes=size,layers=positive('block_count'),file_type=metadata.get('general.file_type'),
         kv_heads=positive('attention.head_count_kv',heads),key_length=positive('attention.key_length',dim),
         value_length=positive('attention.value_length',dim),max_context=positive('context_length'),
         name=metadata.get('general.name',path.stem))
@@ -122,6 +136,7 @@ def capacity(info,context,concurrency):
 
 
 def validate_resources(check,budget,device,gpu_index):
+    if device not in {'cpu','cuda','cann'}:raise ValueError('未知推理设备')
     available=check.get('memory',{}).get('available_bytes')
     if available is None:raise ValueError('内存检测失败，请重新检测')
     needed=budget['required_bytes'] if device=='cpu' else max(GIB,int(budget['weight_bytes']*.25))
@@ -131,3 +146,11 @@ def validate_resources(check,budget,device,gpu_index):
         if not gpu:raise ValueError('GPU 未检测通过，请检查驱动或明确选择 CPU')
         if gpu['available_bytes']<budget['required_bytes']:
             raise ValueError('可用显存不足，请减小模型、上下文或并发')
+    if device=='cann':
+        npu=check.get('npu',{})
+        if not npu.get('toolkit',{}).get('ready'):raise ValueError('CANN Toolkit 环境未就绪，请检查服务器安装')
+        selected=next((d for d in npu.get('devices',[]) if d['index']==gpu_index),None)
+        if not selected:raise ValueError('未检测到所选昇腾 NPU，请重新检测设备')
+        available=selected.get('available_bytes')
+        if available is None:raise ValueError('无法读取 NPU 可用内存，请检查设备权限')
+        if available<budget['required_bytes']:raise ValueError('NPU 可用内存不足，请减小模型、上下文或并发')

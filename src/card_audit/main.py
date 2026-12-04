@@ -4,8 +4,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from card_audit.api import router
@@ -27,6 +27,8 @@ from card_audit.data_sync.manager import SyncManager
 from card_audit.integrations.service import IntegrationService
 from card_audit.integrations.api import router as integrations_router
 from card_audit.operations import OperationState, MaintenanceMiddleware, release_version, router as operations_router
+from card_audit.auth import AuthService, AuthStore, SESSION_COOKIE, request_session_token
+from card_audit.auth_api import router as auth_router
 
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -59,6 +61,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description="业务表只读导入、规则可审计、模型可替换的制卡辅助审核系统",
         lifespan=lifespan,
     )
+    auth_path = settings.system_db_path.with_name(f"{settings.system_db_path.stem}_auth.sqlite3")
+    app.state.auth_service = AuthService(AuthStore(auth_path))
     data_source = build_data_source(settings)
     store = AuditStore(settings.system_db_path)
     risk_store = RiskListStore(settings.system_db_path)
@@ -96,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.integrations = integrations
     audit_service.integration_service = integrations
     app.state.sync_manager = SyncManager(settings.spider_db_path,settings.crawler_dir) if settings.data_source_type=='spider' else None
+    app.include_router(auth_router)
     app.include_router(router)
     app.include_router(management_router)
     app.include_router(sync_router)
@@ -105,12 +110,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(MaintenanceMiddleware, state=operations)
 
     @app.middleware("http")
+    async def require_login(request: Request, call_next):
+        path = request.url.path
+        if path in {"/login", "/api/auth/login", "/api/auth/session", "/api/operations/status"} or (
+            path.startswith("/assets/") and path != "/assets/index.html"
+        ):
+            return await call_next(request)
+        authenticated = app.state.auth_service.is_authenticated(request_session_token(request))
+        if authenticated:
+            return await call_next(request)
+        if path == "/assets/index.html":
+            return RedirectResponse(url="/login", status_code=303)
+        if path.startswith("/api/"):
+            return JSONResponse(status_code=401, content={"detail": "登录状态已过期，请重新登录"})
+        if path in {"/", "/docs", "/redoc", "/openapi.json"}:
+            return RedirectResponse(url="/login", status_code=303)
+        return await call_next(request)
+
+    @app.middleware("http")
     async def security_headers(request, call_next):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path == "/":
+        if request.url.path in {"/", "/login"}:
             response.headers["Cache-Control"] = "no-store"
         elif request.url.path.startswith("/assets/"):
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
@@ -119,8 +142,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.mount("/assets", StaticFiles(directory=STATIC_DIR), name="assets")
 
     @app.get("/", include_in_schema=False)
-    def index():
+    def index(request: Request):
+        if not app.state.auth_service.is_authenticated(request.cookies.get(SESSION_COOKIE)):
+            return RedirectResponse(url="/login", status_code=303)
         return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/login", include_in_schema=False)
+    def login_page(request: Request):
+        if app.state.auth_service.is_authenticated(request.cookies.get(SESSION_COOKIE)):
+            return RedirectResponse(url="/", status_code=303)
+        return FileResponse(STATIC_DIR / "login.html")
 
     return app
 

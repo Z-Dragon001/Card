@@ -5,6 +5,7 @@
   let source = 'local', modelDirty = false, qccDirty = false, busy = false;
   let modelTest = '', testSource = '', qccTests = {}, loadSequence = 0;
   let localStartTask = null;
+  let deploymentFilled = false, deviceChosen = false;
   const interfaces = [['2001','企业主体核验'],['739','经营异常'],['740','失信被执行人'],['741','被执行人'],['410','企业基本信息']];
   const states = {stopped:'已停止',starting:'启动中',running:'运行中',stopping:'正在停止',stop_pending:'等待请求结束',error:'异常'};
   const taskStates = {running:'进行中',completed:'已完成',failed:'失败',cancelled:'已取消',interrupted:'已中断'};
@@ -50,9 +51,14 @@
     byId('localForceStop').disabled = busy;
     byId('localTest').disabled = busy || operating || !running;
     byId('externalActivate').disabled = busy || !modelTest || testSource !== 'external';
-    byId('modelDeployButton').disabled = busy || operating || !hardware || hardware.errors.length > 0 || !runtime?.runtime_ready || !value('localModelFile') || ['running','starting','stopping','stop_pending'].includes(runtime?.state);
+    const selectedRuntime = runtime?.runtimes?.[value('localDevice')];
+    byId('modelDeployButton').disabled = busy || operating || !hardware || hardware.errors.length > 0 || !(selectedRuntime?.ready ?? runtime?.runtime_ready) || !value('localModelFile') || ['running','starting','stopping','stop_pending'].includes(runtime?.state);
     const install = document.querySelector('[data-integration-action="install"]');
-    install.disabled = busy || operating || !runtime?.platform?.supported || ['running','starting','stopping','stop_pending'].includes(runtime?.state);
+    install.disabled = busy || operating || !runtime?.platform?.supported || (value('runtimeBackend') === 'cann' && runtime?.platform?.system !== 'Linux') || ['running','starting','stopping','stop_pending'].includes(runtime?.state);
+    byId('cannInstallHint').hidden = value('runtimeBackend') !== 'cann';
+    byId('localGpuIndex').disabled = value('localDevice') === 'cpu';
+    byId('localDeviceIndexLabel').textContent = value('localDevice') === 'cann' ? 'NPU 逻辑序号' : '设备序号';
+    byId('localDeviceIndexHint').textContent = value('localDevice') === 'cann' ? '填写检测结果中的 NPU 序号，系统会对应到具体卡和芯片。' : '使用硬件检测结果中的设备序号。';
   }
   function chooseSource(selected, dirty = true) {
     if (selected !== source) feedback('',false,'modelFeedback');
@@ -92,15 +98,33 @@
     if (models) byId('modelActiveStatus').textContent = models.active_source ? `当前审核来源：${models.active_source === 'local' ? '本地部署' : '外部 API'} · ${models.active_model || ''}` : '尚未配置审核使用的模型';
     if (!runtime) {controls();return;}
     const d = runtime.deployment;
+    if (!deploymentFilled) {
+      if (d) {
+        for (const [id,v] of Object.entries({localDevice:d.device,runtimeBackend:d.device,localGpuIndex:d.gpu_index,localModelName:d.model_name,localContext:d.context_length,localConcurrency:d.concurrency,localPort:d.port})) byId(id).value = v;
+      } else if (runtime.cann_runtime && !deviceChosen) {byId('runtimeBackend').value='cann';byId('localDevice').value='cann';}
+      deploymentFilled = true;
+    }
     byId('localRuntimeState').textContent = states[runtime.state] || runtime.state;
     byId('localRuntimeState').className = 'integration-badge ' + runtime.state;
-    byId('localRuntimeInfo').innerHTML = d ? fact('已部署模型',d.model_name) + fact('运行设备',d.device === 'cuda' ? `GPU ${d.gpu_index}` : 'CPU') +
+    byId('localRuntimeInfo').innerHTML = d ? fact('已部署模型',d.model_name) + fact('运行设备',d.device === 'cann' ? `昇腾 NPU ${d.gpu_index} · CANN` : d.device === 'cuda' ? `GPU ${d.gpu_index}` : 'CPU') +
       fact('上下文 / 同时生成请求数',`${d.context_length} / ${d.concurrency}`) + fact('正在生成的请求',runtime.active_requests) : '<p class="muted-note">尚未部署模型。请先检测设备并准备模型文件。</p>';
     byId('modelRuntimeLog').textContent = runtime.logs || '暂无日志';
+    const evidencePanel = byId('modelOffloadEvidence'), report = runtime.offload_verification;
+    evidencePanel.hidden = !report?.requested_device;
+    if (report?.requested_device) {
+      const observed = report.observed_offloaded_layers;
+      evidencePanel.innerHTML = `<p><strong>最近一次 NPU 验证 · ${esc(report.status === 'confirmed' ? '找到权重加载日志' : '需要现场确认')}</strong></p>` +
+        `<p class="muted-note">${esc(formatDate(report.checked_at * 1000))} · ${esc(report.requested_device)} · PID ${esc(report.pid ?? '未知')} · 日志提供的卸载层数：${esc(observed ?? '未知')}。这是最近一次验证记录，当前模型${runtime.state === 'running' ? '运行中' : '未处于运行状态'}。</p>` +
+        (report.warning ? `<p class="integration-feedback warning">${esc(report.warning)}</p>` : '') +
+        `<ul>${(report.evidence || []).map(item => `<li>${esc(item.detail)}</li>`).join('')}</ul>`;
+    } else evidencePanel.textContent = '';
     if (runtime.error) byId('localRuntimeInfo').innerHTML += `<div class="integration-feedback error integration-wide">${esc(runtime.error)}</div>`;
-    byId('runtimeInstallState').textContent = runtime.runtime_ready ? `运行组件已就绪${runtime.installed_runtime?.version ? ' · ' + runtime.installed_runtime.version : ''}` : '尚未安装运行组件';
-    byId('runtimeInstallState').className = 'integration-badge' + (runtime.runtime_ready ? ' running' : '');
-    byId('runtimePlatform').textContent = runtime.platform ? `${runtime.platform.system} · ${runtime.platform.arch}${runtime.platform.supported ? ' · 自动匹配安装包' : ' · 暂不支持自动安装'}` : '';
+    const selectedRuntime = runtime.runtimes?.[value('runtimeBackend')];
+    const ready = selectedRuntime?.ready ?? runtime.runtime_ready, installed = selectedRuntime?.installed;
+    byId('runtimeInstallState').textContent = ready ? `运行组件已就绪${installed?.version ? ' · ' + installed.version : ''}` : '尚未安装所选运行组件';
+    byId('runtimeInstallState').className = 'integration-badge' + (ready ? ' running' : '');
+    byId('runtimePlatform').textContent = runtime.platform ? `${runtime.platform.system} · ${runtime.platform.arch}${value('runtimeBackend') === 'cann' ? ' · 昇腾 CANN' : runtime.platform.supported ? ' · 自动匹配安装包' : ' · 暂不支持自动安装'}` : '';
+    byId('cannInstallLog').textContent = runtime.install_logs || '暂无日志';
     const task = runtime.task || runtime.tasks?.[0];
     byId('modelTaskPanel').hidden = !task;
     if (task) {
@@ -134,7 +158,7 @@
     select.innerHTML = `<option value="">${catalog.models.length ? '请选择模型' : '暂无模型，请放入 models 文件夹后刷新'}</option>` +
       catalog.models.map(item => `<option value="${esc(item.id)}">${esc(item.name)} · ${esc(gb(item.size_bytes))}</option>`).join('');
     if (catalog.models.some(item => item.id === selected)) select.value = selected;
-    byId('modelCatalogHint').textContent = `已发现 ${catalog.models.length} 个模型。将单文件 GGUF 模型放入项目的 models 文件夹（支持子目录），然后刷新列表。`;
+    byId('modelCatalogHint').textContent = `已发现 ${catalog.models.length} 个通过文件检查的模型。已过滤词表、损坏及分片文件；仍需部署验证。将单文件 GGUF 放入 models 文件夹（支持子目录）后刷新。`;
     controls();
   }
   async function load(selected = tab, force = false) {
@@ -153,14 +177,14 @@
     } catch (error) {feedback(error.message,true,selected === 'qcc' ? 'qccFeedback' : 'modelFeedback');}
   }
   function open(selected) {
-    if (!selected) selected = location.hash.match(/^#settings\/(data|models|qcc)$/)?.[1] || tab;
-    tab = ['data','models','qcc'].includes(selected) ? selected : 'data';
+    if (!selected) selected = location.hash.match(/^#settings\/(data|models|qcc|account)$/)?.[1] || tab;
+    tab = ['data','models','qcc','account'].includes(selected) ? selected : 'data';
     document.querySelectorAll('[data-settings-tab]').forEach(button => {
       const chosen = button.dataset.settingsTab === tab;
       button.setAttribute('aria-selected',String(chosen));byId(button.getAttribute('aria-controls')).hidden = !chosen;
     });
     if (state.view !== 'settings') {setView('settings');return;}
-    if (tab === 'data') loadDataSync();else load(tab);
+    if (tab === 'data') loadDataSync();else if (tab === 'models' || tab === 'qcc') load(tab);
   }
   async function run(work) {
     if (busy) return;busy = true;controls();
@@ -198,8 +222,14 @@
         fact('处理器',`${hardware.cpu.name} · ${hardware.cpu.cores ?? '未知'} 核 / ${hardware.cpu.threads ?? '未知'} 线程`) +
         fact('内存可用 / 总量',`${gb(hardware.memory.available_bytes)} / ${gb(hardware.memory.total_bytes)}`) +
         fact('模型目录可用空间',gb(hardware.disk.free_bytes)) +
-        fact('GPU 检测',hardware.gpu.devices.length ? hardware.gpu.devices.map(g => `GPU ${g.index} · ${g.name} · 可用 ${gb(g.available_bytes)} / ${gb(g.total_bytes)}`).join('；') : hardware.gpu.message);
-      feedback(hardware.errors.length ? hardware.errors.join('；') : 'CPU、内存和磁盘检查完成。选择模型后还会复查资源；GPU 未通过时请明确使用 CPU。',hardware.errors.length > 0);
+        fact('NVIDIA GPU',hardware.gpu.devices.length ? hardware.gpu.devices.map(g => `GPU ${g.index} · ${g.name} · 可用 ${gb(g.available_bytes)} / ${gb(g.total_bytes)}`).join('；') : hardware.gpu.message) +
+        fact('昇腾 NPU',hardware.npu?.devices?.length ? hardware.npu.devices.map(n => `NPU ${n.index} · ${n.name} · 卡 ${n.npu_id} / 芯片 ${n.chip_id} · 估算可用 ${gb(n.available_bytes)} / ${gb(n.total_bytes)}`).join('；') : hardware.npu?.message || '未检测到昇腾设备') +
+        fact('CANN 环境',hardware.npu?.toolkit?.ready ? `Toolkit ${hardware.npu.toolkit.version || '版本未知'} · ${hardware.npu.message}` : hardware.npu?.toolkit?.message || '未就绪');
+      if (hardware.npu?.status === 'available' && !runtime?.deployment && !deviceChosen) {
+        byId('runtimeBackend').value='cann';byId('localDevice').value='cann';byId('localGpuIndex').value=hardware.npu.devices[0].index;
+      }
+      renderRuntime();
+      feedback(hardware.errors.length ? hardware.errors.join('；') : '硬件检查完成。请按检测结果选择设备，安装组件后再部署验证。',hardware.errors.length > 0);
       return;
     }
     if (action === 'install') {await post('/api/models/runtime/install',{backend:value('runtimeBackend')});feedback('已提交运行组件安装，可在任务区查看进度。');}
@@ -233,6 +263,12 @@
     byId('modelAutoStart').addEventListener('change',invalidateModel);
     byId('externalModelForm').addEventListener('submit',event => {event.preventDefault();run(() => saveModel('external',true));});
     byId('localModelFile').addEventListener('change',controls);
+    for (const id of ['runtimeBackend','localDevice']) byId(id).addEventListener('change',() => {
+      deviceChosen=true;
+      byId(id === 'runtimeBackend' ? 'localDevice' : 'runtimeBackend').value=value(id);
+      if (value(id)==='cann' && hardware?.npu?.devices?.length) byId('localGpuIndex').value=hardware.npu.devices[0].index;
+      renderRuntime();
+    });
     byId('modelDeployForm').addEventListener('submit',event => {
       event.preventDefault();run(async () => {
         if (!hardware) throw new Error('请先检测硬件');

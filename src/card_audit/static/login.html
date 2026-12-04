@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102a43" />
+    <meta name="description" content="海关制卡智能辅助审核系统登录" />
+    <title>登录 · 制卡智审</title>
+    <link rel="stylesheet" href="/assets/login.css?v=20261201.2" />
+    <script src="/assets/login.js?v=20261201.1" defer></script>
+  </head>
+  <body>
+    <main class="login-screen">
+      <section class="login-intro" aria-label="系统介绍">
+        <div class="login-brand">
+          <span class="brand-mark" aria-hidden="true">关</span>
+          <span><strong>制卡智审</strong><small>海关制卡智能辅助审核系统</small></span>
+        </div>
+        <div class="intro-copy">
+          <p class="intro-kicker">辅助审核工作台</p>
+          <h1>让每一项审核<br>都有据可依</h1>
+          <p class="intro-description">从资料核对到人工复核，清楚查看审核依据与处理过程。</p>
+        </div>
+        <div class="review-sheet" aria-label="审核流程：经办人、企业主体、操作员">
+          <div class="sheet-heading"><span>核验对象</span><span>审核流程</span></div>
+          <div class="sheet-row"><span class="sheet-index">A</span><strong>经办人</strong><i></i><span class="sheet-state">资料核对</span></div>
+          <div class="sheet-row"><span class="sheet-index">B</span><strong>企业主体</strong><i></i><span class="sheet-state">规则检查</span></div>
+          <div class="sheet-row"><span class="sheet-index">C</span><strong>操作员</strong><i></i><span class="sheet-state">人工复核</span></div>
+          <div class="sheet-foot"><span class="sheet-check" aria-hidden="true">✓</span><span>结论留痕，过程可追溯</span></div>
+        </div>
+        <p class="intro-footnote">审核建议仅供参考，最终结论由人工确认。</p>
+      </section>
+
+      <section class="login-side" aria-labelledby="loginTitle">
+        <div class="login-card">
+          <div class="card-heading">
+            <span class="card-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <p>欢迎使用</p>
+            <h2 id="loginTitle">登录工作台</h2>
+            <span>请输入管理员账号和密码</span>
+          </div>
+          <form id="loginForm" novalidate>
+            <label for="username">账号</label>
+            <input id="username" name="username" type="text" value="root" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64" />
+            <label for="password">密码</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128" autofocus />
+            <p id="loginFeedback" class="login-feedback" role="status" aria-live="polite"></p>
+            <button id="loginSubmit" type="submit">登录</button>
+          </form>
+          <p class="login-hint">登录后可在“设置 · 账号安全”中修改密码。</p>
+        </div>
+        <footer class="login-footer"><span>制卡智审</span><span>安全访问 · 操作留痕</span></footer>
+      </section>
+    </main>
+  </body>
+</html>

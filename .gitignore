@@ -42,4 +42,5 @@ node_modules/
 *.p12
 credentials.json
 secrets.json
+*_auth.sqlite3
 .claude/settings.local.json

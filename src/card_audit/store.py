@@ -220,13 +220,40 @@ class AuditStore:
             outcomes.save_dimensions(connection,result)
 
     @staticmethod
-    def _project(connection,result):
-        events=connection.execute("""SELECT * FROM application_review_events
-            WHERE business_type=? AND application_no=? ORDER BY created_at DESC, rowid DESC""",
-            (result.business_type.value,result.application_no)).fetchall()
-        event=next((row for row in events
-            if json.loads(row['decision_json']).get('policy_version') == result.rule_set_version),None)
-        return outcomes.project(result,event)
+    def _project(connection,result,event=None,outcome=None):
+        if outcome is None:
+            outcome=connection.execute('SELECT * FROM audit_outcomes WHERE audit_id=?',(result.audit_id,)).fetchone()
+        if event is None:
+            events=connection.execute("""SELECT * FROM application_review_events
+                WHERE business_type=? AND application_no=? ORDER BY created_at DESC, rowid DESC""",
+                (result.business_type.value,result.application_no)).fetchall()
+            event=next((row for row in events
+                if json.loads(row['decision_json']).get('policy_version') == result.rule_set_version),None)
+        if event and json.loads(event['decision_json']).get('policy_version') != result.rule_set_version:
+            event=None
+        if outcome is None:
+            return outcomes.project(result,event)
+        projected=result.model_copy(deep=True)
+        from card_audit.models import RiskLevel
+        projected.computed_risk_level=RiskLevel(outcome['computed_risk_level'])
+        projected.risk_level=RiskLevel(outcome['query_bucket'])
+        projected.verification_status=outcome['verification_status']
+        projected.risk_counts={'HIGH':outcome['high_count'],'MEDIUM_HIGH':outcome['medium_count'],
+            'LOW':outcome['low_count'],'pending':outcome['pending_count']}
+        if event:
+            manual=json.loads(event['decision_json'])
+            active=event['state']=='ACTIVE'
+            from card_audit.review_outcomes import blacklist_keys,enterprise_risk_keys,material_fingerprint
+            new_facts=active and (manual.get('material_fingerprint') != material_fingerprint(projected.application_snapshot)
+                or bool(set(blacklist_keys(projected))-set(manual.get('blacklist_keys',[])))
+                or bool(set(enterprise_risk_keys(projected))-set(manual.get('enterprise_risk_keys',[]))))
+            projected.human_review=manual|{'active':active,'event_id':event['event_id'],'new_facts':new_facts,
+                'message':'出现新事实，保留人工结论，等待重新认定' if new_facts else ''}
+            if active:
+                projected.risk_level=RiskLevel(event['risk_level'])
+                projected.summary.risk_summary=f"已人工复核：{manual['decision']}。"+(manual.get('comment') or '')
+                projected.summary.proposed_level=projected.risk_level
+        return projected
 
     def save_policy(self,policy):
         payload=json.dumps(policy,sort_keys=True,ensure_ascii=False)
@@ -245,8 +272,29 @@ class AuditStore:
 
     def current_audits(self) -> list[AuditResult]:
         with self._connect() as connection:
-            rows=connection.execute('SELECT * FROM application_current_audits').fetchall()
-            return [self._project(connection,self._result(row)) for row in rows]
+            rows=connection.execute('''SELECT a.*,o.computed_risk_level AS outcome_computed_risk_level,
+                o.query_bucket AS outcome_query_bucket,o.verification_status AS outcome_verification_status,
+                o.pending_count AS outcome_pending_count,o.high_count AS outcome_high_count,
+                o.medium_count AS outcome_medium_count,o.low_count AS outcome_low_count,
+                e.event_id AS review_event_id,e.state AS review_state,e.risk_level AS review_risk_level,
+                e.decision_json AS review_decision_json,e.created_at AS review_created_at
+                FROM application_current_audits a JOIN audit_outcomes o ON o.audit_id=a.audit_id
+                LEFT JOIN application_review_events e ON e.event_id=(SELECT e2.event_id
+                    FROM application_review_events e2 WHERE e2.business_type=a.business_type
+                    AND e2.application_no=a.application_no
+                    AND json_extract(e2.decision_json,'$.policy_version')=json_extract(a.result_json,'$.rule_set_version')
+                    ORDER BY e2.created_at DESC,e2.rowid DESC LIMIT 1)''').fetchall()
+            results=[]
+            for row in rows:
+                result=self._result(row)
+                event=({'event_id':row['review_event_id'],'state':row['review_state'],'risk_level':row['review_risk_level'],
+                    'decision_json':row['review_decision_json'],'created_at':row['review_created_at']}
+                    if row['review_event_id'] else None)
+                outcome={'computed_risk_level':row['outcome_computed_risk_level'],'query_bucket':row['outcome_query_bucket'],
+                    'verification_status':row['outcome_verification_status'],'pending_count':row['outcome_pending_count'],
+                    'high_count':row['outcome_high_count'],'medium_count':row['outcome_medium_count'],'low_count':row['outcome_low_count']}
+                results.append(self._project(connection,result,event,outcome))
+            return results
 
     def recent_audits(self, limit: int = 50) -> list[AuditResult]:
         with self._connect() as connection:

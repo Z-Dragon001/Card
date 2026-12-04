@@ -17,7 +17,8 @@ class ModelLibrary:
         self.root = Path(project_dir).resolve()
         self.models = self.root/'models'
         self.runtime = self.root/'runtime'/'llama'
-        for directory in (self.models,self.runtime):
+        self.cann_runtime = self.root/'runtime'/'llama-cann'
+        for directory in (self.models,self.runtime,self.cann_runtime):
             if not directory.resolve().is_relative_to(self.root):
                 raise ValueError('模型和组件目录必须位于项目内')
             directory.mkdir(parents=True,exist_ok=True)
@@ -44,6 +45,8 @@ class ModelLibrary:
                 identifier = candidate.relative_to(self.models).as_posix()
                 try:
                     path = self.model(identifier)
+                    from .hardware import inspect_gguf
+                    inspect_gguf(path)
                     result.append(dict(id=identifier,name=identifier,size_bytes=path.stat().st_size))
                 except (ValueError,OSError):continue
         return sorted(result,key=lambda v:v['id'].casefold())

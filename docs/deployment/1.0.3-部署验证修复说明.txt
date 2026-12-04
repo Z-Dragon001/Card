@@ -1,0 +1,78 @@
+制卡审核系统 1.0.3：Qwen3 思考模式与昇腾部署验证修复
+
+一、结论
+
+这是应用层的两处兼容性问题，应升级审核系统，不需要换模型、修改 GGUF，也不需要重新编译已经验证可用的 CANN 运行器。
+1.0.3 把临时 A 方案纳入正式代码，并修复 CANN 日志误判，后续不再需要向已安装 Python 文件手工打补丁。
+本包支持从 1.0.2 升级，使用原发布公钥。保留 shared/data、shared/models、shared/runtime、集成配置和现有监听地址。
+
+二、升级步骤（U 盘）
+
+1. 将 update-1.0.3 整个文件夹复制到服务器，在业务空闲时进入该目录。
+2. 不再运行 /opt/card-audit/patch-qwen3-thinking.sh。如果曾把它配置到开机任务、定时任务或服务 ExecStartPre，请先取消该自动执行配置；仅保留脚本文件不影响升级。
+   无需恢复 runtime.py.orig，也无需编辑现有 Python 文件。升级会安装独立的 1.0.3 版本目录，不复制旧版本中修改过的代码。
+3. 执行：
+
+   sudo bash ./update.sh
+
+脚本先校验交付文件，然后调用原签名升级器。升级期间短暂停服，原有数据和模型保留，不替换现有 CANN 运行组件、驱动或系统 Python。
+如已有任务未结束导致等待超时，先等待任务结束，再重新执行；不要强行终止业务。
+
+分步命令：
+
+   sha256sum -c SHA256SUMS
+   sudo card-audit-admin update --bundle "$PWD/card-audit-1.0.3-ubuntu22.04-arm64.tar.gz"
+   sudo card-audit-admin status
+
+4. 在 Windows 浏览器通过原来的 http://服务器IP:8010 访问，Ctrl+F5 刷新。确认页面版本为 1.0.3。
+5. 进入“设置 → 模型配置”。已有 CANN 运行器无需重新点击安装。
+   之前部署未成功：检测硬件 → 选择原 Qwen3-8B-Q8_0.gguf 和 CANN0 → 部署并验证 → 启动模型。
+   之前部署已成功：启动模型即可使用新版参数；若自动启动已启用，等待启动任务完成。
+
+三、本次修改
+
+1. 本地模型统一以 --reasoning off 启动，覆盖临时部署、正常启动与服务重启后的自动启动。
+   外部 API 不注入 llama.cpp 专用参数。
+   采用你现场验证过的参数，同时核对了官方 llama.cpp 固定版本文档：
+   https://github.com/ggml-org/llama.cpp/blob/401563f10ec60754e688cd3165c1343cf4be9642/tools/server/README.md
+   如果其他旧运行器提示不支持 --reasoning，需更新对应运行器；不会静默忽略关闭思考要求。
+
+2. JSON 验证默认使用 512 token；返回被截断或最终内容为空时，最多重试一次，预算升至 1024。
+   内部验证函数支持配置 512–16384 的初始预算；页面不增加额外参数。
+   只检查最终 content 是否为要求的 JSON 对象；reasoning_content 即使存在也不会被判为失败，不将其记录或展示。
+   对空内容、输出上限、非法 JSON 和异常响应结构分别提示，不再直接显示 json.loads 的底层报错。
+
+3. CANN 设备检测和启动前的 --list-devices 检查保持有效，设备不存在仍会报错。
+   生成通过后汇总多种依据：运行器层分配日志、模型缓冲区日志、卸载层日志、实际传给子进程的设备参数和 PID，以及前后设备内存估算变化。
+   缺少原生日志时显示“需要现场确认”警告并允许继续，不再因缺少 offloaded layers 这一个格式阻止部署。
+   页面明确标注：启动参数不等于实测卸载层数；设备内存变化可能包含其他进程；未知的实际层数不会填写为 999。
+   本次不修改第三方 llama-server 二进制。在应用统一的启动入口输出稳定字段，日志前缀为 card_audit.launch、card_audit.process、card_audit.offload。
+   其中 requested_gpu_layers 表示请求值，observed_offloaded_layers 表示日志中实际读到的值，读不到则为 null。
+   “最近一次 NPU 验证”保留检查时间、PID、证据与警告，停止后仍可查看，但不代表进程仍在运行。
+
+四、服务器验收
+
+1. 官方 Qwen3-8B-Q8_0 完成“部署并验证”，状态成功，然后启动并点击“测试生成”。
+2. 查看“最近一次 NPU 验证”的 PID，在服务器执行 npu-smi info，对照进程列表和 HBM 占用；与启动前对比。
+3. 点击“停止模型”，确认本应用模型进程消失、HBM 占用回落。其他程序占用的 HBM 不应要求归零。
+4. 启用“随审核系统启动模型”并保存，在业务空闲时执行：
+
+   sudo systemctl restart card-audit
+
+   等待模型加载，确认页面为运行中，再核对 npu-smi。
+5. 检查原业务记录、模型文件、CANN 运行器、配置及访问地址保留。
+
+缺少卸载日志时，生成成功只说明模型服务可用，不能代替 NPU 使用验收；现场仍需完成第 2、3 项。
+
+五、失败处理与验证边界
+
+查看：
+   sudo card-audit-admin status
+   sudo card-audit-admin logs --lines 100
+
+若存在未完成的升级事务：
+   sudo card-audit-admin recover
+
+不要在新版本上重新执行临时补丁脚本。原 1.0.2 已手工打补丁或增加 runtime.py.orig 时，主动 rollback 的完整性检查可能拒绝该旧目录；不要绕过校验或手改发布清单。
+
+本次交付验证了应用回归、模拟 HTTP 子进程的部署/启动/停止/自动恢复、页面证据展示以及包签名和 Linux 解包。没有连接远程服务器，没有重新执行真实 NPU 推理。现场反馈中的吞吐数据属于你提供的测量，不作为本机新增测试结果。

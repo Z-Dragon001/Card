@@ -213,6 +213,9 @@ class SpiderApplicationDataSource:
     def read_snapshot(self):
         return self.repository.read_snapshot()
 
+    def read_analytics_snapshot(self,keys):
+        return self.repository.read_analytics_snapshot(keys)
+
     def infos(self):
         return {kind:self.info(kind) for kind in BusinessType}
 

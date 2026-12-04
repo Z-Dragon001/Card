@@ -70,12 +70,25 @@
   root.id = ROOT_ID;
   root.setAttribute("aria-label", "制卡审核助手");
   root.innerHTML = `
-    <aside class="card-audit-panel" aria-hidden="true">
+    <aside class="card-audit-panel needs-auth" aria-hidden="true">
       <header class="card-audit-header" title="按住此处可拖动审核助手">
         <span class="card-audit-avatar">审</span>
-        <div><strong>制卡审核助手</strong><small class="card-audit-service-status"><i></i>正在连接本地服务</small></div>
+        <div><strong>制卡审核助手</strong><small class="card-audit-service-status"><i></i>正在连接审核服务</small></div>
+        <button class="card-audit-signout" type="button">退出</button>
         <button class="card-audit-close" type="button" aria-label="关闭审核助手">×</button>
       </header>
+      <form class="card-audit-login">
+        <div class="card-audit-login-mark" aria-hidden="true">关</div>
+        <h3>登录审核服务</h3>
+        <p>使用审核系统管理员账号继续。</p>
+        <label for="card-audit-login-username">账号</label>
+        <input id="card-audit-login-username" type="text" value="root" autocomplete="username" autocapitalize="none" required maxlength="64" />
+        <label for="card-audit-login-password">密码</label>
+        <input id="card-audit-login-password" type="password" autocomplete="current-password" required maxlength="128" />
+        <p class="card-audit-login-feedback" role="status" aria-live="polite"></p>
+        <button class="card-audit-login-submit" type="submit">登录</button>
+        <small>登录会话只保存在当前浏览器会话中。</small>
+      </form>
       <div class="card-audit-types" role="group" aria-label="选择业务类型">
         <button class="active" type="button" data-card-audit-type="NEW" aria-pressed="true">新办业务</button>
         <button type="button" data-card-audit-type="CANCEL" aria-pressed="false">注销业务</button>
@@ -83,7 +96,7 @@
         <button type="button" data-card-audit-type="CHANGE" aria-pressed="false">变更业务</button>
       </div>
       <div class="card-audit-messages" role="log" aria-live="polite">
-        <article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用本机审核服务，只返回未通过、未核验或异常规则。</div></article>
+        <article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回未通过、未核验或异常规则。</div></article>
       </div>
       <form class="card-audit-form">
         <label for="card-audit-application-no">申请单编号</label>
@@ -102,6 +115,31 @@
   const input = root.querySelector("#card-audit-application-no");
   const sendButton = form.querySelector('button[type="submit"]');
   const serviceStatus = root.querySelector(".card-audit-service-status");
+  const loginForm = root.querySelector(".card-audit-login");
+  const loginUsername = root.querySelector("#card-audit-login-username");
+  const loginPassword = root.querySelector("#card-audit-login-password");
+  const loginFeedback = root.querySelector(".card-audit-login-feedback");
+  const loginSubmit = root.querySelector(".card-audit-login-submit");
+  const logoutButton = root.querySelector(".card-audit-signout");
+
+  function showAuthRequired(message = "请输入管理员账号和密码以继续。") {
+    panel.classList.add("needs-auth");
+    messages.replaceChildren();
+    loginPassword.value = "";
+    loginFeedback.textContent = message;
+    serviceStatus.classList.remove("online");
+    serviceStatus.classList.add("offline");
+    serviceStatus.innerHTML = "<i></i>需要登录审核服务";
+  }
+
+  function showWorkspace() {
+    panel.classList.remove("needs-auth");
+    messages.innerHTML = '<article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回未通过、未核验或异常规则。</div></article>';
+    loginFeedback.textContent = "";
+    serviceStatus.classList.remove("offline");
+    serviceStatus.classList.add("online");
+    serviceStatus.innerHTML = "<i></i>审核服务已连接";
+  }
 
   function enableDragging() {
     const header = root.querySelector(".card-audit-header");
@@ -207,7 +245,7 @@
     if (open) {
       window.setTimeout(() => {
         keepInViewport();
-        input.focus();
+        (panel.classList.contains("needs-auth") ? loginUsername : input).focus();
       }, 190);
     }
   }
@@ -260,7 +298,9 @@
           return;
         }
         if (!response?.ok) {
-          reject(new Error(response?.error || "审核请求失败"));
+          const error = new Error(response?.error || "审核请求失败");
+          error.needsLogin = Boolean(response?.needsLogin);
+          reject(error);
           return;
         }
         resolve(response.data);
@@ -270,6 +310,35 @@
 
   launcher.addEventListener("click", () => setOpen(!panel.classList.contains("open")));
   closeButton.addEventListener("click", () => setOpen(false));
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!loginForm.reportValidity()) return;
+    loginSubmit.disabled = true;
+    loginSubmit.textContent = "正在登录…";
+    loginFeedback.textContent = "";
+    try {
+      await callExtension({type: "login", username: loginUsername.value.trim(), password: loginPassword.value});
+      loginPassword.value = "";
+      showWorkspace();
+    } catch (error) {
+      showAuthRequired(error.message);
+      loginUsername.focus();
+    } finally {
+      loginSubmit.disabled = false;
+      loginSubmit.textContent = "登录";
+    }
+  });
+  logoutButton.addEventListener("click", async () => {
+    logoutButton.disabled = true;
+    try {
+      await callExtension({type: "logout"});
+      showAuthRequired("已退出审核服务，请重新登录后继续。");
+    } catch (error) {
+      showAuthRequired(error.message);
+    } finally {
+      logoutButton.disabled = false;
+    }
+  });
   root.querySelectorAll("[data-card-audit-type]").forEach((button) => {
     button.addEventListener("click", () => {
       businessType = button.dataset.cardAuditType;
@@ -300,7 +369,8 @@
     } catch (error) {
       pending.classList.remove("pending");
       pending.classList.add("error");
-      pending.querySelector("div").innerHTML = `<b>本次审核未完成</b><p>${escapeHtml(error.message)}</p><small>请检查本地服务、业务类型、申请编号以及表B/表D导入状态。</small>`;
+      pending.querySelector("div").innerHTML = `<b>本次审核未完成</b><p>${escapeHtml(error.message)}</p><small>请检查审核服务连接、业务类型、申请编号以及业务数据导入状态。</small>`;
+      if (error.needsLogin) showAuthRequired(error.message);
     } finally {
       input.disabled = false;
       sendButton.disabled = false;
@@ -311,12 +381,15 @@
   });
 
   callExtension({ type: "health" })
-    .then(() => {
-      serviceStatus.classList.add("online");
-      serviceStatus.innerHTML = "<i></i>本地审核服务已连接";
-    })
-    .catch(() => {
+    .then(showWorkspace)
+    .catch((error) => {
+      if (error.needsLogin) {
+        showAuthRequired("请登录审核系统管理员账号后使用扩展。");
+        return;
+      }
       serviceStatus.classList.add("offline");
-      serviceStatus.innerHTML = "<i></i>本地审核服务未启动";
+      serviceStatus.innerHTML = "<i></i>审核服务连接失败";
+      serviceStatus.title = error.message;
+      appendMessage("bot", `<b>审核服务连接失败</b><p>${escapeHtml(error.message)}</p>`);
     });
 })();

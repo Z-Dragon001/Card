@@ -100,16 +100,17 @@ class HistoryFilters:
             stage=stage,rule_ids=rule_ids,rule_mode=rule_mode,blacklist_only=blacklist_only,risk_preset=risk_preset,freshness=freshness)
 
 
-def _freshness_resolver(request):
-    # A single source snapshot for every row in this query, including exports.
-    source=request.app.state.data_source
-    if hasattr(source,'read_snapshot'):records,_=source.read_snapshot()
-    else:
-        records=[]
-        for kind in BusinessType:
-            try:records.extend(source.get_all_for_analysis(kind))
-            except FileNotFoundError:pass
-    by_key={(r.business_type,r.application_no):r for r in records}
+def _freshness_resolver(request,records_by_key=None):
+    if records_by_key is None:
+        source=request.app.state.data_source
+        if hasattr(source,'read_snapshot'):records,_=source.read_snapshot()
+        else:
+            records=[]
+            for kind in BusinessType:
+                try:records.extend(source.get_all_for_analysis(kind))
+                except FileNotFoundError:pass
+        records_by_key={(r.business_type,r.application_no):r for r in records}
+    by_key=records_by_key
     from card_audit.review_state import review_freshness
     policy=request.app.state.audit_service.rule_engine.policy_snapshot()
     version=policy['rule_set']['version']
@@ -165,16 +166,20 @@ def risk_export(request:Request,business_type:BusinessType|None=None,application
 
 def _statistics(request,business_type,date_from,date_to):
     source=request.app.state.data_source
-    records=[]
-    if hasattr(source,'read_snapshot'):
-        records,_=source.read_snapshot()
-    else:
-        for kind in BusinessType:
-            try:records.extend(source.get_all_for_analysis(kind))
-            except FileNotFoundError:pass
-    # Read only latest results for aggregation, rather than loading every review version.
     audits=request.app.state.store.current_audits()
-    resolver=_freshness_resolver(request)
+    if hasattr(source,'read_analytics_snapshot'):
+        audit_keys={(audit.business_type,audit.application_no) for audit in audits}
+        records,records_by_key=source.read_analytics_snapshot(audit_keys)
+    else:
+        # Generic sources expose a single shared snapshot for aggregation and freshness.
+        if hasattr(source,'read_snapshot'):records,_=source.read_snapshot()
+        else:
+            records=[]
+            for kind in BusinessType:
+                try:records.extend(source.get_all_for_analysis(kind))
+                except FileNotFoundError:pass
+        records_by_key={(r.business_type,r.application_no):r for r in records}
+    resolver=_freshness_resolver(request,records_by_key)
     for audit in audits:resolver(audit)
     profiles=request.app.state.enterprise_profiles.profiles()
     try:return build_statistics(records,audits,date_from,date_to,business_type,profiles)

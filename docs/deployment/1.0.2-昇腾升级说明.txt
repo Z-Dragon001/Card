@@ -1,0 +1,133 @@
+制卡审核系统 1.0.2：昇腾 CANN 本地部署升级说明
+
+一、升级内容和边界
+
+新增昇腾 NPU 检测、CANN 运行组件识别/离线导入/源码构建、模型部署验证、启动停止及已有自动启动功能的 CANN 接入。
+模型来源仍为“本地部署”和“外部 API”；局域网用户继续通过服务器 IP 管理设置。
+模型列表过滤词表测试文件、零张量文件、损坏头部和未合并分片。
+
+本包是审核系统升级包，不含模型权重或通用 CANN 二进制运行器。NPU 运行组件须在服务器构建，或导入已在匹配环境构建的组件包。
+本机验证了应用逻辑、进程生命周期和安装包；未在真实 ARM64 昇腾机器执行编译或推理。CANN 9.2.0 的实际兼容性以服务器“安装运行组件”和“部署并验证”的结果为准。
+不连接之前的测试服务器，不修改现有驱动、固件、CANN 或系统 Python。
+
+二、从 1.0.0 或 1.0.1 升级
+
+1. 将 update-1.0.2 整个文件夹通过 U 盘复制到服务器，进入该文件夹。
+2. 在业务空闲时执行：
+
+   sudo bash ./update.sh
+
+脚本会校验文件、调用原签名升级器、保留业务数据与模型，再刷新服务的昇腾设备组权限并重启审核系统。
+它使用服务器原来固定的发布公钥；不需要替换公钥，不改变当前监听 IP 和端口。
+如果升级等待已有任务超时，会提示失败，不会强制终止任务。
+
+如需分步执行：
+
+   sha256sum -c SHA256SUMS
+   sudo card-audit-admin update --bundle "$PWD/card-audit-1.0.2-ubuntu22.04-arm64.tar.gz"
+   sudo card-audit-admin configure-cann
+   sudo card-audit-admin status
+
+configure-cann 是 1.0.2 新增命令，请先完成升级再执行。它读取现有设备组，不安装驱动、不修改设备节点权限。之后若重新安装驱动或设备组变化，可在业务空闲时再执行一次。
+
+3. 在 Windows 浏览器打开原来的 http://服务器IP:8010，使用 Ctrl+F5 刷新，然后进入“设置 → 模型配置”。
+4. 核实“运行组件类型”出现“昇腾 CANN（Linux）”，再点击“检测硬件”。
+
+三、服务器可以联网时准备运行组件
+
+由服务器管理员检查：
+
+   npu-smi info
+   npu-smi info -m
+
+同时确保已经安装完整 CANN Toolkit 和对应算子组件，且标准位置有 set_env.sh，例如：
+   /usr/local/Ascend/ascend-toolkit/set_env.sh
+   /usr/local/Ascend/ascend-toolkit/latest/set_env.sh
+   /usr/local/Ascend/cann/set_env.sh
+
+如编译工具未安装，可由管理员执行（此步骤需要软件源可访问）：
+
+   sudo apt-get update
+   sudo apt-get install -y git cmake build-essential
+
+网页不会执行 apt 或 sudo，也不会自动调整 CANN 版本。
+
+在页面选择“昇腾 CANN（Linux）”，点击“安装运行组件”。
+安装顺序：先查离线导入目录，再查固定位置已有运行器；均不存在时，从官方 GitHub 下载固定提交并编译。
+固定候选：llama.cpp b12499，commit 401563f10ec60754e688cd3165c1343cf4be9642。
+这不是宣称已在 CANN 9.2.0 实机验证的版本；失败时查看“部署与运行任务 → CANN 组件安装日志”，不要用 CPU 组件替代后宣称 NPU 已启用。
+源码构建至少预留 6 GiB 磁盘，使用最多 4 个编译任务，首次构建可能较久。网络、依赖或编译失败时保留原登记组件。
+
+四、已有运行器或完全离线时
+
+方式 A：已有已编译的 CANN 运行器
+
+将运行器和其动态库放入：
+
+   /opt/card-audit/shared/runtime/llama-cann/bin/llama-server
+   /opt/card-audit/shared/runtime/llama-cann/bin/libllama.so...
+   /opt/card-audit/shared/runtime/llama-cann/bin/libggml*.so...
+
+也支持同一组件下的 lib 子目录。必须一起复制实际需要的库，不要只复制可执行文件。运行器须为 Linux ARM64、启用 CANN 的构建，不能使用 NVIDIA CUDA 或 ARM64 CPU 包。
+首次准备此目录时：
+
+   sudo mkdir -p /opt/card-audit/shared/runtime/llama-cann/bin
+
+复制后，令服务账号可读取组件和穿过子目录，并给 llama-server 执行权限。若这些文件均专用于本审核系统，可使用：
+
+   sudo chown -R card-audit:card-audit /opt/card-audit/shared/runtime/llama-cann
+   sudo chmod u+x /opt/card-audit/shared/runtime/llama-cann/bin/llama-server
+
+点击“安装运行组件”，系统会验证 ELF 架构和 CANN 设备可见性，再登记已有组件。
+
+方式 B：导入系统导出的离线组件包
+
+在一台匹配环境的服务器通过页面成功构建后，exports 目录会生成 tar.gz 和同名 .sha256：
+
+   /opt/card-audit/shared/runtime/llama-cann/exports/
+
+把这两个文件复制到目标服务器：
+
+   /opt/card-audit/shared/runtime/llama-cann/imports/
+
+确保 card-audit 用户有读取权限，目录中只保留本次需要导入的一个 tar.gz；然后在页面点击“安装运行组件”。
+组件包包含 runtime.json、bin/llama-server 和配套动态库。系统会检查归档 SHA-256、逐文件摘要、架构与设备可见性。导入包不包含 CANN Toolkit，目标服务器仍需提前准备匹配环境。
+
+五、准备模型并使用
+
+将实际模型的单文件 GGUF 放入：
+
+   /opt/card-audit/shared/models/你的模型目录/模型文件.gguf
+
+服务账号需要读取文件及穿过父目录的权限。不要把 llama.cpp 源码 models 目录中的 ggml-vocab-*.gguf 当作模型权重。
+本次 CANN 部署格式检查接受 F32、F16、Q4_0、Q8_0、BF16；310P 限 F16/F32。架构及具体模型仍以部署生成验证为准，其他量化格式目前会明确拒绝。
+分片 GGUF 必须先使用对应 llama.cpp 工具合并，不能使用 cat 拼接。
+
+页面步骤：
+   本地部署 → 检测硬件 → 昇腾 CANN → 安装运行组件
+   → 刷新模型列表 → 选择模型 → 确认 NPU 逻辑序号 → 部署并验证 → 启动模型
+
+首次使用建议上下文 4096、同时生成请求数 1。使用页面检测结果中的 NPU 逻辑序号，不要拿卡的物理编号替代。
+“部署并验证”会临时启动模型、验证设备与 NPU 层加载日志、健康接口和 JSON 生成，然后停止。点击“启动模型”后新审核才会自动使用本地模型。
+停止按钮只控制审核系统自己启动的模型进程，保留模型文件；停止或运行失败不会自动退回 CPU。
+首次加载大模型可能超时，查看运行日志以区分模型、CANN、内存或权限问题。
+
+六、常见问题
+
+1. 终端可见 NPU，网页不可见：执行 configure-cann 后重新检测；核对 card-audit.service 的 SupplementaryGroups、驱动设备节点组权限和 CANN 安装目录可读权限。
+2. 找不到 Toolkit：确认 set_env.sh 在上述标准路径。自定义安装时，可在 systemd 服务的 Environment 中设置 ASCEND_HOME_PATH 为实际 Toolkit 根目录，再重新启动审核服务。
+3. 组件能运行但未识别 CANN：核对 CANN 构建、动态库、Toolkit 版本和设备权限。不能改选 CPU 来代替昇腾验收。
+4. 安装失败：页面展开 CANN 组件安装日志；服务器文件位于 shared/runtime/llama-cann/install.log。
+5. 旧模型未出现在列表：检查它是否为完整的单文件 GGUF、有实际张量权重，以及服务账号是否能读到文件。
+6. 升级失败：
+
+   sudo card-audit-admin status
+   sudo card-audit-admin logs --lines 100
+
+   若存在未完成升级事务，再执行：
+   sudo card-audit-admin recover
+
+七、实机验收
+
+需要在实际服务器确认：NPU 型号和内存正确；组件安装验证通过；真实模型中文和 JSON 生成通过；npu-smi 中出现模型进程及 NPU 内存占用；停止后该模型进程释放；服务重启后自动启动设置有效。
+Windows 上的模拟设备页面和进程替身测试不能代替上述实机结果。

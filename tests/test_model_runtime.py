@@ -8,15 +8,17 @@ from test_integration_settings import integration_app
 
 
 def gguf(path, **metadata):
-    values={'general.architecture':'qwen2','qwen2.block_count':24,'qwen2.embedding_length':2048,
+    values={'general.architecture':'qwen2','general.file_type':1,'qwen2.block_count':24,'qwen2.embedding_length':2048,
             'qwen2.attention.head_count':16,'qwen2.attention.head_count_kv':2,'qwen2.context_length':32768}
     values.update(metadata)
     def string(value):
         data=value.encode();return struct.pack('<Q',len(data))+data
-    data=b'GGUF'+struct.pack('<IQQ',3,0,len(values))
+    data=b'GGUF'+struct.pack('<IQQ',3,1,len(values))
     for key,value in values.items():
         data+=string(key)+struct.pack('<I',8 if isinstance(value,str) else 4)
         data+=string(value) if isinstance(value,str) else struct.pack('<I',value)
+    data+=string('test.weight')+struct.pack('<IQQIQ',2,2,2,0,0)
+    data+=b'\0'*((-len(data))%32)+b'\0'*16
     path.write_bytes(data)
     return path
 

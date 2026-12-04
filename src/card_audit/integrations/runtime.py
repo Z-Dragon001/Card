@@ -1,6 +1,7 @@
 """Own one local model service; never control an unrelated process by port/name."""
 import contextlib
 import copy
+import json
 import os
 import re
 import socket
@@ -13,7 +14,7 @@ from pathlib import Path
 import httpx
 
 from card_audit.data_sync.processes import process_birth, terminate_identity
-from . import downloads, hardware
+from . import downloads, hardware, cann
 from .schemas import Deployment
 from .library import ModelLibrary, host_platform
 
@@ -50,16 +51,33 @@ class RequestGate:
             return self.active==0
 
 
-def test_generation(base_url,model,api_key='',timeout=60,trust_env=True):
+def test_generation(base_url,model,api_key='',timeout=60,trust_env=True,max_tokens=512):
+    if type(max_tokens) is not int or not 512<=max_tokens<=16384:
+        raise ValueError('生成验证的输出预算须为 512–16384 token')
     headers={'Authorization':'Bearer '+api_key} if api_key else {}
-    response=httpx.post(base_url.rstrip('/')+'/chat/completions',headers=headers,timeout=timeout,trust_env=trust_env,
-        json={'model':model,'temperature':0,'max_tokens':128,'response_format':{'type':'json_object'},
-              'messages':[{'role':'user','content':'Return only this JSON object: {"ok":true}'}]})
-    response.raise_for_status()
-    import json
-    content=json.loads(response.json()['choices'][0]['message']['content'])
-    if not isinstance(content,dict) or content.get('ok') is not True:
-        raise ValueError('模型未返回要求的 JSON 对象')
+    for attempt,budget in enumerate((max_tokens,min(max_tokens*2,32768))):
+        response=httpx.post(base_url.rstrip('/')+'/chat/completions',headers=headers,timeout=timeout,trust_env=trust_env,
+            json={'model':model,'temperature':0,'max_tokens':budget,'response_format':{'type':'json_object'},
+                  'messages':[{'role':'user','content':'Return only this JSON object: {"ok":true}'}]})
+        response.raise_for_status()
+        try:
+            choice=response.json()['choices'][0]
+            raw=choice['message'].get('content')
+            finish=choice.get('finish_reason')
+        except (ValueError,KeyError,IndexError,TypeError,AttributeError):
+            raise ValueError('模型接口返回结构异常，请检查兼容接口与 JSON 输出支持') from None
+        # Reasoning is neither the final answer nor an error. Never log or parse it.
+        if finish=='length' or raw is None or (isinstance(raw,str) and not raw.strip()):
+            if attempt==0:continue
+            if finish=='length':
+                raise ValueError(f'模型生成达到输出上限（{budget} token），仍未完成 JSON；请确认思考已关闭或增加验证预算')
+            raise ValueError('模型回复的最终内容为空；请检查思考模式、聊天模板与运行组件版本')
+        try:content=json.loads(raw)
+        except (ValueError,TypeError):
+            raise ValueError('模型最终内容不是合法 JSON；请检查聊天模板与 JSON 输出支持') from None
+        if not isinstance(content,dict) or content.get('ok') is not True:
+            raise ValueError('模型未返回要求的 JSON 对象')
+        return
 
 
 class RuntimeManager:
@@ -72,6 +90,7 @@ class RuntimeManager:
         self.worker=None;self.process=None;self.gate=None;self.lease=None
         self.state='stopped';self.error='';self.task_id=None;self.closed=False
         self.deployment=store.task('_deployment');self.loaded=None
+        self.offload_verification=store.task('_offload_verification')
 
     def _lease(self):
         if self.lease:return
@@ -111,8 +130,21 @@ class RuntimeManager:
         if check['errors']:raise ValueError('硬件检测未通过：'+'；'.join(check['errors']))
         return check
 
-    def _runtime_path(self):
+    def _runtime_path(self,device=None):
+        if (device or (self.deployment or {}).get('device'))=='cann':
+            return cann.executable(self.library.root/'runtime/llama-cann',self.store.task('_runtime_install_cann'))
         return self.library.executable(self.store.task('_runtime_install'))
+
+    def _runtime_choices(self):
+        result={}
+        for backend in ('cpu','cuda','cann'):
+            record=self.store.task('_runtime_install_cann' if backend=='cann' else '_runtime_install')
+            try:
+                self._runtime_path(backend)
+                ready=not record or record.get('backend') in {backend,None}
+            except (ValueError,OSError):ready=False
+            result[backend]=dict(ready=ready,installed=record if ready else None)
+        return result
 
     def status(self):
         with self.lock:
@@ -126,12 +158,22 @@ class RuntimeManager:
                 platform=host_platform(),runtime_ready=ready,
                 loaded_id=self.loaded.get('id') if self.loaded else None,
                 active_requests=self.gate.active if self.gate else 0,task=task,
-                installed_runtime=self.store.task('_runtime_install'),
-                tasks=[v for v in self.store.tasks() if 'status' in v][:10],logs=self.logs())
+                installed_runtime=self.store.task('_runtime_install_cann' if (self.deployment or {}).get('device')=='cann' else '_runtime_install'),
+                cann_runtime=self.store.task('_runtime_install_cann'),
+                runtimes=self._runtime_choices(),install_logs=self.install_logs(),
+                tasks=[v for v in self.store.tasks() if 'kind' in v and 'status' in v][:10],logs=self.logs(),
+                offload_verification=copy.deepcopy(self.offload_verification))
 
     def logs(self):
         path=self.store.directory/'model.log'
         if not path.exists():return ''
+        with path.open('rb') as stream:
+            stream.seek(max(0,path.stat().st_size-6000))
+            return stream.read().decode('utf-8',errors='replace')
+
+    def install_logs(self):
+        path=self.library.cann_runtime/'install.log'
+        if not path.is_file():return ''
         with path.open('rb') as stream:
             stream.seek(max(0,path.stat().st_size-6000))
             return stream.read().decode('utf-8',errors='replace')
@@ -170,6 +212,13 @@ class RuntimeManager:
     def install(self,backend):
         if self.state in {'running','starting','stopping','stop_pending'}:raise ValueError('请先停止模型后再更新组件')
         def work(update):
+            if backend=='cann':
+                cann.require_linux()
+                from .cann_install import install
+                record=install(self.library.root/'runtime/llama-cann',self.cancel,update)
+                if self.cancel.is_set() or self.closed:raise InterruptedError()
+                self.store.task('_runtime_install_cann',record)
+                return
             release=downloads.runtime_release(backend)
             update(phase='下载运行组件',message='官方版本 '+release['version'])
             cache=self.library.runtime/'downloads';cache.mkdir(exist_ok=True)
@@ -195,9 +244,10 @@ class RuntimeManager:
         with self.lock:
             self._require_check(payload.check_id)
             if self.state in {'running','starting','stopping','stop_pending'}:raise ValueError('请先停止当前模型，再更换部署')
-            self._runtime_path()
+            self._runtime_path(payload.device)
             source=self.library.model(payload.model_file)
             info=hardware.inspect_gguf(source)
+            if payload.device=='cann':cann.validate_model(info,self.checks[payload.check_id],payload.gpu_index)
             hardware.validate_resources(self.checks[payload.check_id],hardware.capacity(info,payload.context_length,payload.concurrency),payload.device,payload.gpu_index)
             def work(update):
                 target=self.library.model(payload.model_file)
@@ -205,6 +255,7 @@ class RuntimeManager:
                 info=hardware.inspect_gguf(target)
                 budget=hardware.capacity(info,payload.context_length,payload.concurrency)
                 fresh=hardware.detect_hardware(self.directory)
+                if payload.device=='cann':cann.validate_model(info,fresh,payload.gpu_index)
                 hardware.validate_resources(fresh,budget,payload.device,payload.gpu_index)
                 digest=downloads.digest_file(target,self.cancel)
                 deployment=dict(id=uuid.uuid4().hex,**payload.model_dump(exclude={'check_id'}),
@@ -221,21 +272,30 @@ class RuntimeManager:
 
     def _launch(self,deployment):
         if self.cancel.is_set() or self.closed:raise InterruptedError()
+        self.offload_verification=None;self.store.task('_offload_verification',{})
         if not deployment.get('model_file'):raise ValueError('请将模型放入项目 models 文件夹，重新选择并部署')
         path=self.library.model(deployment['model_file'])
-        runtime=str(self._runtime_path())
+        runtime=str(self._runtime_path(deployment['device']))
         if not path.exists() or path.stat().st_size!=deployment['file_size'] or path.stat().st_mtime_ns!=deployment['file_mtime']:
             raise ValueError('模型文件已改变，请重新部署校验')
         fresh=hardware.detect_hardware(self.directory)
         hardware.validate_resources(fresh,deployment['budget'],deployment['device'],deployment['gpu_index'])
+        if deployment['device']=='cann':cann.validate_model(hardware.inspect_gguf(path),fresh,deployment['gpu_index'])
         with socket.socket() as probe:
+            # A stopped HTTP server can leave TIME_WAIT connections on POSIX.
+            # This still rejects a live listener; do not enable Windows port sharing.
+            if os.name == 'posix':
+                probe.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
             try:probe.bind(('127.0.0.1',deployment['port']))
             except OSError:raise ValueError('模型端口已被占用，请更换端口；不会停止占用端口的其他程序') from None
         command=[runtime,'--model',str(path),'--alias',deployment['model_name'],
             '--host','127.0.0.1','--port',str(deployment['port']),
+            '--reasoning','off',
             '--ctx-size',str(deployment['context_length']*deployment['concurrency']),
-            '--parallel',str(deployment['concurrency']),'--n-gpu-layers','99' if deployment['device']=='cuda' else '0']
+            '--parallel',str(deployment['concurrency']),'--n-gpu-layers','999' if deployment['device']=='cann' else ('99' if deployment['device']=='cuda' else '0')]
         env=os.environ.copy()
+        if deployment['device']=='cann':
+            env=cann.library_environment(cann.runtime_environment(self.library.root/'runtime/llama-cann'),runtime)
         # Prevent unrelated LLAMA_ARG_* defaults from changing binding, model, or slots.
         env={k:v for k,v in env.items() if not k.startswith('LLAMA_ARG_')}
         if deployment['device']=='cuda':env['CUDA_VISIBLE_DEVICES']=str(deployment['gpu_index'])
@@ -250,8 +310,29 @@ class RuntimeManager:
             if probe.returncode!=0 or not re.search(r'^\s*CUDA0\s*:',output.decode('utf-8',errors='replace'),re.MULTILINE):
                 raise ValueError('运行组件未识别所选 CUDA 设备，请检查驱动、GPU 架构及完整的 CUDA 依赖')
             command.extend(['--device','CUDA0'])
-        with (self.store.directory/'model.log').open('wb') as log:
+        available_devices=[]
+        if deployment['device']=='cann':
+            selected='CANN'+str(deployment['gpu_index'])
+            probe=self._spawn([runtime,'--list-devices'],env,subprocess.PIPE)
+            try:
+                try:output,_=probe.communicate(timeout=30)
+                except subprocess.TimeoutExpired:raise ValueError('CANN 设备检测超时，请检查环境和设备权限') from None
+            finally:self._terminate()
+            if self.cancel.is_set() or self.closed:raise InterruptedError()
+            if probe.returncode!=0 or not re.search(r'^\s*'+selected+r'\s*:',output.decode('utf-8',errors='replace'),re.MULTILINE):
+                raise ValueError('运行组件未识别所选 CANN 设备，请检查 NPU、CANN 环境及配套动态库')
+            available_devices=[line.strip() for line in output.decode('utf-8',errors='replace').splitlines()
+                               if re.match(r'^\s*'+selected+r'\s*:',line)]
+            command.extend(['--device',selected,'--split-mode','none'])
+        log_path=self.store.directory/'model.log'
+        launch=dict(backend=deployment['device'],device=selected if deployment['device']=='cann' else deployment['device'],
+                    requested_gpu_layers=int(command[command.index('--n-gpu-layers')+1]),reasoning='off')
+        log_path.write_text('card_audit.launch '+json.dumps(launch)+'\n',encoding='utf-8')
+        # O_APPEND also applies to the child's inherited descriptor: parent evidence
+        # cannot be overwritten by later server output at an old file position.
+        with log_path.open('ab',buffering=0) as log:
             process=self._spawn(command,env,log)
+            log.write(('card_audit.process '+json.dumps(dict(pid=process.pid,**launch))+'\n').encode())
         deadline=time.monotonic()+180
         base=f"http://127.0.0.1:{deployment['port']}"
         while time.monotonic()<deadline:
@@ -264,7 +345,16 @@ class RuntimeManager:
                     if deployment['model_name'] not in [v.get('id') for v in models.get('data',[])]:
                         raise ValueError('模型服务身份不匹配')
                     test_generation(base+'/v1',deployment['model_name'],trust_env=False)
+                    if deployment['device']=='cann':
+                        report=cann.verify_offload(log_path,deployment['gpu_index'],
+                            available_devices=available_devices,command=command,pid=process.pid,
+                            before=fresh.get('npu'),after=cann.detect_npus())
+                        report.update(checked_at=time.time(),deployment_id=deployment['id'])
+                        self.offload_verification=report;self.store.task('_offload_verification',report)
+                        with log_path.open('ab') as log:
+                            log.write(('card_audit.offload '+json.dumps(report,ensure_ascii=False)+'\n').encode())
                     if self.cancel.is_set() or self.closed:raise InterruptedError()
+                    if process.poll() is not None:raise ValueError('模型组件在验证期间退出，请检查运行日志')
                     self.loaded=deployment;return
             except httpx.HTTPError:pass
             self.cancel.wait(.5)
