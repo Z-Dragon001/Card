@@ -391,7 +391,7 @@ async function loadJobs() {
     const data = await api(`/api/audit-jobs?limit=20&page=${batchHistoryPage}`);
     if (sequence !== batchJobsSequence) return;
     state.jobs = data.items;
-    $('#batchJobCount').textContent = `${data.total} 批`;
+    $('#batchJobCount').textContent = String(data.total);
     $('#batchJobsPager').innerHTML = historyPagerHtml(batchHistoryPage,data.total,20,'jobs','批');
     $$('[data-jobs-page]').forEach(button => button.addEventListener('click',() => {batchHistoryPage=Number(button.dataset.jobsPage);loadJobs();}));
     renderBatchJobs();
@@ -399,15 +399,20 @@ async function loadJobs() {
 }
 
 function renderBatchJobs() {
-    const labels = {PENDING:'等待开始',RUNNING:'正在审核',COMPLETED:'审核完成',COMPLETED_WITH_ERRORS:'部分失败',INTERRUPTED:'任务中断'};
+    const labels = {PENDING:'等待开始',RUNNING:'审核中',COMPLETED:'已完成',COMPLETED_WITH_ERRORS:'部分失败',INTERRUPTED:'已中断'};
     $('#batchAllJobs').classList.toggle('active',!batchHistoryJob);
     $('#batchAllJobs').setAttribute('aria-pressed',String(!batchHistoryJob));
     $('#batchJobs').innerHTML = state.jobs.length ? state.jobs.map(job => {
-      const percent = job.total ? Math.round(job.completed/job.total*100) : 0;
+      const percent = job.total ? Math.min(100,Math.round(job.completed/job.total*100)) : 0;
       const filters = job.filters || {};
       const scope = [filters.application_status,filters.date_from || filters.date_to ? `${filters.date_from || '不限'} 至 ${filters.date_to || '不限'}` : '',filters.query].filter(Boolean).join(' · ');
-      const progress = ['PENDING','RUNNING'].includes(job.status) ? `<div class="progress" role="progressbar" aria-label="批次审核进度" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><b style="width:${percent}%"></b></div>` : '';
-      return `<article class="job-card ${batchHistoryJob === job.job_id ? 'selected' : ''}"><button type="button" class="job-open" data-job-id="${escapeHtml(job.job_id)}" aria-pressed="${batchHistoryJob === job.job_id}"><div class="job-top"><strong>${businessTypeText(job.business_type)}业务 · ${job.total} 张</strong><span class="job-status job-status-${escapeHtml(job.status)}">${labels[job.status] || escapeHtml(job.status)}</span></div><time class="job-time">${escapeHtml(formatDate(job.created_at))}</time>${scope ? `<small class="job-scope">${escapeHtml(scope)}</small>` : ''}${progress}<div class="job-meta"><span>${job.completed} / ${job.total} 已完成</span><span class="job-risk-count">规则初判高风险 ${job.high_risk}</span><span>${job.failed} 失败</span></div></button>${job.errors.length ? `<details class="job-errors"><summary>失败原因（${job.errors.length}）</summary>${job.errors.map(e => `<p>${escapeHtml(e.application_no)}：${escapeHtml(e.error)}</p>`).join('')}</details>` : ''}</article>`;
+      const active = ['PENDING','RUNNING'].includes(job.status);
+      // Running batches expose live progress; finished batches keep a decorative bar only.
+      const progress = active
+        ? `<div class="progress job-progress job-progress-${escapeHtml(job.status)}" role="progressbar" aria-label="批次审核进度" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><b style="width:${percent}%"></b></div>`
+        : `<div class="progress job-progress job-progress-${escapeHtml(job.status)}" aria-hidden="true"><b style="width:${percent}%"></b></div>`;
+      const failed = job.failed ? `<span class="job-failed">${job.failed} 失败</span>` : '';
+      return `<article class="job-card ${batchHistoryJob === job.job_id ? 'selected' : ''}"><button type="button" class="job-open" data-job-id="${escapeHtml(job.job_id)}" aria-pressed="${batchHistoryJob === job.job_id}"><div class="job-top"><strong>${businessTypeText(job.business_type)}业务 · ${job.total} 张</strong><span class="job-status job-status-${escapeHtml(job.status)}">${labels[job.status] || escapeHtml(job.status)}</span></div><time class="job-time">${escapeHtml(formatDate(job.created_at))}</time>${scope ? `<small class="job-scope">${escapeHtml(scope)}</small>` : ''}${progress}<div class="job-meta"><span class="job-done">${job.completed} / ${job.total} 已完成${failed}</span><span class="job-risk-count ${job.high_risk ? 'has-risk' : ''}" title="规则初判高风险">规则初判高风险 ${job.high_risk}</span></div></button>${job.errors.length ? `<details class="job-errors"><summary>失败原因（${job.errors.length}）</summary>${job.errors.map(e => `<p>${escapeHtml(e.application_no)}：${escapeHtml(e.error)}</p>`).join('')}</details>` : ''}</article>`;
     }).join('') : '<div class="empty-list">暂无历史批量审核任务。设置筛选条件后开始审核。</div>';
     $$('[data-job-id]').forEach(b => b.addEventListener('click',() => showJob(b.dataset.jobId)));
 }

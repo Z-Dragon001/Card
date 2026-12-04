@@ -146,3 +146,35 @@ dialog { max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); overscr
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Batch history: batch record cards */
+.batch-history-panel .batch-jobs-head { min-height: 64px; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 16px 20px; }
+.batch-jobs-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.batch-jobs-title h2 { margin: 0; font-size: 16px; font-weight: 700; color: #1d2939; white-space: nowrap; }
+.batch-history-panel .batch-jobs-title .count-pill { min-width: 30px; padding: 3px 10px; border-radius: 999px; color: #2f8a5b; background: #e8f6ee; font-size: 12px; font-weight: 700; text-align: center; }
+.batch-jobs-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.batch-jobs-actions .text-button { padding: 4px 8px; border-radius: 6px; color: #3b6fd8; font-size: 12px; }
+.batch-jobs-actions .text-button:hover { background: #f1f5fd; }
+.batch-jobs-actions .text-button.active { color: #175cd3; background: #eaf2ff; font-weight: 600; }
+.batch-history-panel .job-list { gap: 14px; padding: 14px; }
+.batch-history-panel .job-card { border: 1px solid #e3e8ef; border-radius: 12px; background: #fff; box-shadow: none; transition: border-color .15s, background-color .15s, box-shadow .15s; }
+.batch-history-panel .job-card:hover { border-color: #b7cbef; background: #fbfcff; }
+.batch-history-panel .job-card.selected { border-color: #3366d6; background: #f4f7ff; box-shadow: inset 0 0 0 1px #3366d6, 0 2px 10px rgba(51, 102, 214, .08); }
+.batch-history-panel .job-open { padding: 16px 18px; }
+.batch-history-panel .job-top { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.batch-history-panel .job-top strong { min-width: 0; color: #1d2939; font-size: 14px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.batch-history-panel .job-status { flex: 0 0 auto; padding: 3px 11px; border-radius: 999px; background: #eef2f7; color: #72839a; font-size: 11px; font-weight: 500; }
+.batch-history-panel .job-top .job-status-RUNNING, .batch-history-panel .job-top .job-status-PENDING { background: #e8f0fe; color: #2f5fc4; }
+.batch-history-panel .job-top .job-status-COMPLETED { background: #e9f7ef; color: #3a9a6a; }
+.batch-history-panel .job-top .job-status-COMPLETED_WITH_ERRORS, .batch-history-panel .job-top .job-status-INTERRUPTED { background: #fff3e4; color: #b06f22; }
+.batch-history-panel .job-time, .batch-history-panel .job-scope { display: block; margin: 0; color: #8a94a6; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+.batch-history-panel .job-progress { height: 7px; margin: 10px 0 14px; border-radius: 999px; background: #e8edf3; }
+.batch-history-panel .job-progress b { background: #2f62d9; transition: width .3s ease; }
+.batch-history-panel .job-progress-COMPLETED b { background: #5bbf8a; }
+.batch-history-panel .job-progress-COMPLETED_WITH_ERRORS b, .batch-history-panel .job-progress-INTERRUPTED b { background: #e8a24a; }
+.batch-history-panel .job-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0; color: #7b8798; font-size: 12px; line-height: 1.6; }
+.batch-history-panel .job-failed { margin-left: 8px; color: #c2502f; }
+.batch-history-panel .job-failed::before { content: "·"; margin-right: 8px; color: #b3bccb; }
+.batch-history-panel .job-risk-count { color: #8a94a6; font-weight: 700; white-space: nowrap; }
+.batch-history-panel .job-risk-count.has-risk { color: #d64545; }
+.batch-history-panel .job-errors { padding: 0 18px 14px; }

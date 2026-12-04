@@ -6,7 +6,7 @@
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
     <link rel="stylesheet" href="/assets/styles.css?v=20261118.1" />
-    <link rel="stylesheet" href="/assets/workspace.css?v=20261201.1" />
+    <link rel="stylesheet" href="/assets/workspace.css?v=20261204.1" />
     <link rel="stylesheet" href="/assets/integrations.css?v=20261201.1" />
   </head>
   <body>
@@ -107,8 +107,7 @@
           <div id="batchFilterSummary" class="filter-feedback" aria-live="polite">正在统计符合条件的申请单…</div>
           <div class="batch-workspace">
             <section class="panel history-panel batch-history-panel">
-              <div class="panel-head"><div><h2>批次记录</h2><p>选择批次查看审核结果</p></div><span id="batchJobCount" class="count-pill">0 批</span></div>
-              <div class="batch-jobs-toolbar"><button id="batchAllJobs" class="text-button active" type="button" aria-pressed="true">全部批次</button><button id="reloadJobs" class="text-button" type="button">刷新</button></div>
+              <div class="panel-head batch-jobs-head"><div class="batch-jobs-title"><h2>批次记录</h2><span id="batchJobCount" class="count-pill" aria-label="批次总数">0</span></div><div class="batch-jobs-actions"><button id="batchAllJobs" class="text-button active" type="button" aria-pressed="true">全部批次</button><button id="reloadJobs" class="text-button" type="button">刷新</button></div></div>
               <div id="batchJobs" class="job-list"></div><div id="batchJobsPager" class="pagination history-pagination"></div>
             </section>
             <section class="panel batch-results-panel" aria-labelledby="batchResultsHeading">
@@ -360,7 +359,7 @@
     <dialog id="auditDetailDialog" class="audit-dialog"><div class="dialog-head"><h2>申请单审核详情</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><div id="modalAuditContent"></div></dialog>
     <dialog id="bulkReviewDialog" class="edit-dialog"><div class="dialog-head"><h2>人工复核所选申请</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p class="muted-note">结论按申请单保存，在两种审核方式和后续批次中沿用；撤销操作也保留记录。</p><ul id="bulkReviewApplications" class="bulk-review-applications"></ul><label>人工结论<select id="bulkReviewDecision"><option>无异常</option><option>低风险</option><option>中风险</option><option>高风险</option><option>撤销人工结论</option></select></label><label>复核人员<input id="bulkReviewReviewer" value="海关审核人员"/></label><label>复核说明<textarea id="bulkReviewComment" placeholder="填写核对结果或撤销原因"></textarea></label><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="saveBulkReview" type="button" class="primary-button">保存所选申请的人工结论</button></div></dialog>
     <dialog id="batchConfirmDialog" class="edit-dialog"><div class="dialog-head"><h2>确认开始历史批量审核</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p id="batchConfirmText"></p><p class="muted-note">逐笔执行当前已启用规则，结果保存在独立审核库。</p><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="confirmStartBatch" type="button" class="primary-button">确定开始</button></div></dialog>
-    <script src="/assets/management.js?v=20261106.3" defer></script>
+    <script src="/assets/management.js?v=20261204.1" defer></script>
     <script src="/assets/charts.js?v=20261102.6" defer></script>
     <script src="/assets/settings.js?v=20261102.1" defer></script>
     <script src="/assets/integrations.js?v=20261201.1" defer></script>
