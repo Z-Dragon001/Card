@@ -6,7 +6,7 @@
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
     <link rel="stylesheet" href="/assets/styles.css?v=20261118.1" />
-    <link rel="stylesheet" href="/assets/workspace.css?v=20261204.1" />
+    <link rel="stylesheet" href="/assets/workspace.css?v=20261204.12" />
     <link rel="stylesheet" href="/assets/integrations.css?v=20261201.1" />
   </head>
   <body>
@@ -53,26 +53,28 @@
                 <input id="historySearchInput" type="search" placeholder="申请单号 / 公司名称" aria-label="搜索历史审核记录" />
                 <button id="historySearchButton" class="icon-button" aria-label="搜索">查</button>
               </div>
+              <div class="history-filter-chips" role="group" aria-label="记录快速筛选">
+                <button class="chip active" type="button" data-history-filter="all" aria-pressed="true">全部</button>
+                <button class="chip" type="button" data-history-filter="high" aria-pressed="false">仅看高风险</button>
+                <button class="chip" type="button" data-history-filter="todo" aria-pressed="false">待人工复核</button>
+              </div>
               <div id="historyList" class="application-list"></div>
               <div id="historyPager" class="pagination history-pagination"></div>
             </section>
 
             <section class="panel detail-panel">
               <form id="singleAuditForm" class="audit-entry">
-                <div>
-                  <label for="applicationNoInput">申请单号</label>
-                  <p>选择业务并输入申请单号，从当前业务数据库读取申请信息。</p>
-                </div>
                 <div class="audit-entry-controls">
                   <select id="singleBusinessType" aria-label="业务类型"><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select>
-                  <input id="applicationNoInput" autocomplete="off" placeholder="请输入完整申请单号" required />
+                  <input id="applicationNoInput" autocomplete="off" placeholder="输入申请单号，回车开始审核" aria-label="申请单号" required />
                   <button id="runAudit" class="primary-button" type="submit">开始审核</button>
                 </div>
+                <p class="audit-entry-hint"><kbd>Enter</kbd> 开始审核 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 保存人工结论并审核下一条 · 自动记住业务类型、自动去除单号中的空格</p>
               </form>
               <div id="emptyDetail" class="empty-state">
                 <div class="empty-symbol">审</div>
                 <h2>输入申请单号开始审核</h2>
-                <p>也可以从左侧选择一条历史记录，查看当时的三阶段风险等级、审核意见和依据。</p>
+                <p>也可以从左侧选择一条记录，查看当时命中的规则和关联申请单。</p>
               </div>
               <div id="applicationDetail" class="hidden">
                 <div class="detail-heading">
@@ -84,6 +86,14 @@
                   <button id="rerunAudit" class="secondary-button" type="button">重新审核</button>
                 </div>
                 <div id="auditResult" class="audit-result"></div>
+                <div id="decisionBar" class="decision-bar hidden">
+                  <label for="decisionSelect">人工结论</label>
+                  <select id="decisionSelect" aria-label="人工复核风险等级"><option value="">请选择风险等级</option><option value="无异常">无明显风险</option><option value="低风险">低风险</option><option value="中风险">中风险</option><option value="高风险">高风险</option></select>
+                  <input id="decisionComment" placeholder="填写人工审核意见（可选）" aria-label="人工审核意见" />
+                  <input id="decisionReviewer" class="reviewer-input" aria-label="复核人员" value="海关审核人员" />
+                  <button id="saveDecision" class="secondary-button" type="button">保存</button>
+                  <button id="saveDecisionNext" class="primary-button" type="button">保存并审核下一条 ›</button>
+                </div>
               </div>
             </section>
           </div>
@@ -91,36 +101,39 @@
 
         <section id="batchView" class="view" aria-label="历史批量审核">
           <section class="panel batch-filter-panel">
-            <div class="batch-filter-heading">
-              <span class="filter-mark">筛</span>
-              <div><strong>筛选待审核申请</strong><p>组合申请日期、状态和关键词快速定位记录</p></div>
-            </div>
             <div class="batch-filters">
               <label>业务类型<select id="batchBusinessType"><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select></label>
-              <label>申请日期起<input id="batchDateFrom" type="date" /></label>
-              <label>申请日期止<input id="batchDateTo" type="date" /></label>
+              <div class="batch-field"><span class="batch-field-label">申请日期</span><div class="batch-date-range"><input id="batchDateFrom" type="date" aria-label="申请日期起" /><span aria-hidden="true">至</span><input id="batchDateTo" type="date" aria-label="申请日期止" /></div></div>
               <label>申请单状态<select id="batchStatus"><option value="">全部状态</option></select></label>
               <label>关键词<input id="batchQuery" placeholder="申请单号 / 公司名称" /></label>
               <button id="startBatch" class="primary-button filter-action" type="button">开始历史批量审核</button>
             </div>
+            <div id="batchFilterSummary" class="filter-feedback" aria-live="polite" hidden></div>
           </section>
-          <div id="batchFilterSummary" class="filter-feedback" aria-live="polite">正在统计符合条件的申请单…</div>
           <div class="batch-workspace">
             <section class="panel history-panel batch-history-panel">
               <div class="panel-head batch-jobs-head"><div class="batch-jobs-title"><h2>批次记录</h2><span id="batchJobCount" class="count-pill" aria-label="批次总数">0</span></div><div class="batch-jobs-actions"><button id="batchAllJobs" class="text-button active" type="button" aria-pressed="true">全部批次</button><button id="reloadJobs" class="text-button" type="button">刷新</button></div></div>
               <div id="batchJobs" class="job-list"></div><div id="batchJobsPager" class="pagination history-pagination"></div>
             </section>
             <section class="panel batch-results-panel" aria-labelledby="batchResultsHeading">
-              <div class="panel-head"><div><h2 id="batchResultsHeading">历史审核结果 <span id="batchResultsCount" class="count-pill">0</span></h2><p>按业务、时间和风险筛选批量审核记录</p></div><button id="exportBatchHistory" class="primary-button" type="button">导出筛选结果</button></div>
+              <div class="panel-head batch-results-head"><div class="batch-results-title"><h2 id="batchResultsHeading">审核结果 <span id="batchResultsCount" class="count-pill">0</span></h2></div><div class="batch-results-actions"><button id="openBulkReview" class="primary-button" type="button" disabled>人工复核所选 (<span id="bulkReviewCount">0</span>)</button><button id="exportBatchHistory" class="secondary-button" type="button">导出结果</button></div></div>
               <form id="batchResultFilters" class="batch-result-filters">
-                <div class="batch-result-filter-grid">
-                  <label>业务类型<select id="riskBusinessType"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select></label>
-                  <label>综合风险<select id="batchHistoryRisk"><option value="">全部审核结果</option><option value="RISK">仅看风险</option><option value="MID_PLUS">中风险及以上</option><option value="HIGH">高风险</option><option value="MEDIUM_HIGH">中风险</option><option value="LOW">低风险</option><option value="NONE">无明显风险</option><option value="UNKNOWN">未定级（待核验）</option></select></label>
-                  <label>申请单状态<select id="riskApplicationStatus"><option value="">全部状态</option></select></label>
-                  <label>申请日期起<input id="riskDateFrom" type="date"/></label><label>申请日期止<input id="riskDateTo" type="date"/></label>
-                  <label>审核日期起<input id="batchReviewedFrom" type="date"/></label><label>审核日期止<input id="batchReviewedTo" type="date"/></label>
+                <div class="batch-quick-filters">
+                  <label class="sr-only" for="riskBusinessType">业务类型</label><select id="riskBusinessType"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select>
+                  <label class="sr-only" for="batchHistoryRisk">综合风险</label><select id="batchHistoryRisk"><option value="">全部风险</option><option value="RISK">仅看风险</option><option value="MID_PLUS">中风险及以上</option><option value="HIGH">高风险</option><option value="MEDIUM_HIGH">中风险</option><option value="LOW">低风险</option><option value="NONE">无明显风险</option><option value="UNKNOWN">未定级（待核验）</option></select>
+                  <label class="sr-only" for="riskApplicationStatus">申请单状态</label><select id="riskApplicationStatus"><option value="">全部状态</option></select>
+                  <input id="batchResultQuery" type="search" placeholder="搜索单号 / 公司" aria-label="搜索历史审核结果"/>
+                  <button class="primary-button" type="submit">查询</button>
+                  <button id="resetBatchResults" class="secondary-button" type="button">重置</button>
+                  <button id="toggleBatchAdvanced" class="text-button batch-advanced-toggle" type="button" aria-expanded="false" aria-controls="batchAdvancedFilters">高级筛选 ›</button>
                 </div>
-                <details class="advanced-history-filters"><summary>人工复核与命中明细筛选</summary><div class="batch-result-filter-grid">
+                <div id="batchAdvancedFilters" class="batch-advanced-filters" hidden>
+                  <div class="batch-result-filter-grid">
+                    <label>申请日期起<input id="riskDateFrom" type="date"/></label><label>申请日期止<input id="riskDateTo" type="date"/></label>
+                    <label>审核日期起<input id="batchReviewedFrom" type="date"/></label><label>审核日期止<input id="batchReviewedTo" type="date"/></label>
+                  </div>
+                  <p class="batch-advanced-title">人工复核与命中明细筛选</p>
+                  <div class="batch-result-filter-grid">
                   <label>人工复核<select id="batchManualStatus"><option value="">全部记录</option><option value="ACTIVE">已人工复核</option><option value="UNREVIEWED">未人工复核</option><option value="NEW_FACTS">已复核 · 出现新事实</option><option value="REVOKED">人工结论已撤销</option></select></label>
                   <label>资料核验<select id="batchVerification"><option value="">全部核验状态</option><option value="PENDING">资料待核验（含历史待确认）</option><option value="HISTORY_UNKNOWN">仅历史核验情况待确认</option><option value="COMPLETE">核验已完成</option></select></label>
                   <label>命中风险档位<select id="batchFindingRisk"><option value="">全部档位</option><option value="HIGH">命中过高风险规则</option><option value="MEDIUM_HIGH">命中过中风险规则</option><option value="LOW">命中过低风险规则</option></select></label>
@@ -130,12 +143,14 @@
                   <label>黑名单初判<select id="batchBlacklistStatus"><option value="">全部</option><option value="HIT">已命中</option><option value="NOT_HIT">未命中</option></select></label>
                   <label>结论来源<select id="batchConclusionSource"><option value="">全部来源</option><option value="HUMAN">人工认定</option><option value="RULE">规则判定</option></select></label>
                   <label>排序<select id="batchSort"><option value="attention">关注优先</option><option value="risk">综合风险</option><option value="reviewed_desc">审核时间从新到旧</option><option value="reviewed_asc">审核时间从旧到新</option><option value="application_desc">申请时间从新到旧</option><option value="application_asc">申请时间从旧到新</option></select></label>
-                </div><div class="combined-risk-filters"><span>附加综合等级（可多选，与上方等级合并）</span><label><input type="checkbox" data-risk-level="HIGH"/>高风险</label><label><input type="checkbox" data-risk-level="MEDIUM_HIGH"/>中风险</label><label><input type="checkbox" data-risk-level="LOW"/>低风险</label><label><input type="checkbox" data-risk-level="NONE"/>无明显风险</label><label><input type="checkbox" data-risk-level="UNKNOWN"/>未定级</label></div><p class="muted-note">主风险按当前生效结论筛选；命中条件查询审核当时的规则初判，同一条明细须同时满足阶段、档位和规则编号。</p></details>
-                <div class="batch-result-actions"><input id="batchResultQuery" type="search" placeholder="搜索申请单号 / 公司名称" aria-label="搜索历史审核结果"/><button class="primary-button" type="submit">查询记录</button><button id="resetBatchResults" class="secondary-button" type="button">重置</button></div>
+                </div><div class="combined-risk-filters"><span>附加综合等级（可多选，与上方等级合并）</span><label><input type="checkbox" data-risk-level="HIGH"/>高风险</label><label><input type="checkbox" data-risk-level="MEDIUM_HIGH"/>中风险</label><label><input type="checkbox" data-risk-level="LOW"/>低风险</label><label><input type="checkbox" data-risk-level="NONE"/>无明显风险</label><label><input type="checkbox" data-risk-level="UNKNOWN"/>未定级</label></div><p class="muted-note">主风险按当前生效结论筛选；命中条件查询审核当时的规则初判，同一条明细须同时满足阶段、档位和规则编号。</p>
+                </div>
               </form>
-              <div class="bulk-review-toolbar"><label><input id="selectBatchPage" type="checkbox"/> 选择本页</label><span>已选 <strong id="bulkReviewCount">0</strong> 张</span><button id="openBulkReview" class="secondary-button" type="button" disabled>人工复核所选申请</button></div>
-              <div id="batchResultsList" class="batch-results-list"></div>
-              <div id="batchResultsPager" class="pagination"></div>
+              <div class="batch-table-wrap"><table class="batch-table">
+                <thead><tr><th class="col-select"><input id="selectBatchPage" type="checkbox" aria-label="选择本页"/></th><th>申请单号</th><th>公司名称</th><th>风险</th><th>命中规则</th><th>状态</th><th>审核时间</th><th>操作</th></tr></thead>
+                <tbody id="batchResultsList" class="batch-results-list"></tbody>
+              </table></div>
+              <div class="batch-results-footer"><span class="batch-results-summary">共 <span id="batchResultsTotal">0</span> 条 · 已选 <span id="bulkSelectedText">0</span> 张</span><div id="batchResultsPager" class="pagination number-pager"></div></div>
             </section>
           </div>
         </section>
@@ -146,33 +161,31 @@
 
         <section id="riskListView" class="view" aria-label="风险名单">
           <section class="panel risk-list-panel">
-            <div class="module-toolbar">
-              <div class="tab-switch" role="group" aria-label="风险名单分类">
-                <button class="tab-button active" type="button" data-risk-tab="USER">用户黑名单</button>
-                <button class="tab-button" type="button" data-risk-tab="REGION">地区黑名单</button>
-                <button class="tab-button" type="button" data-risk-tab="COMPANY">公司黑名单</button>
+            <div class="risk-head">
+              <div class="risk-tabs" role="group" aria-label="风险名单分类">
+                <button class="risk-tab active" type="button" data-risk-tab="USER" aria-pressed="true">用户黑名单<em id="riskCountUSER">—</em></button>
+                <button class="risk-tab" type="button" data-risk-tab="REGION" aria-pressed="false">地区黑名单<em id="riskCountREGION">—</em></button>
+                <button class="risk-tab" type="button" data-risk-tab="COMPANY" aria-pressed="false">公司黑名单<em id="riskCountCOMPANY">—</em></button>
               </div>
-              <div class="toolbar-actions">
-                <input id="riskSearch" type="search" placeholder="搜索名称、证件号或说明" aria-label="搜索风险名单" />
-                <select id="riskStatus" aria-label="风险名单状态"><option value="">全部状态</option><option value="ACTIVE">启用中</option><option value="INACTIVE">已停用</option></select>
-                <button id="riskUploadButton" class="primary-button" type="button">上传名单文件</button>
-                <input id="riskUploadInput" class="hidden" type="file" accept=".xlsx,.csv" />
-                <button id="addRiskButton" class="secondary-button" type="button">＋ 单条添加</button>
+              <div class="risk-master"><span id="riskGlobalState">名单已启用</span><label class="switch"><input id="riskGlobalToggle" type="checkbox" aria-label="整体启用当前名单"/><span></span></label></div>
+            </div>
+            <div class="risk-tools">
+              <input id="riskSearch" class="risk-search" type="search" placeholder="搜索名称、证件号或原因" aria-label="搜索风险名单" />
+              <div class="risk-chips" role="group" aria-label="名单状态筛选">
+                <button class="risk-chip active" type="button" data-risk-status="" aria-pressed="true">全部</button>
+                <button class="risk-chip" type="button" data-risk-status="ACTIVE" aria-pressed="false">启用中</button>
+                <button class="risk-chip" type="button" data-risk-status="INACTIVE" aria-pressed="false">已停用</button>
               </div>
+              <span id="riskStat" class="risk-stat"></span>
+              <span class="risk-spacer"></span>
+              <a id="riskTemplate" class="risk-link" href="/api/risk-lists/USER/template">下载模板</a>
+              <button id="riskUploadButton" class="secondary-button" type="button">上传名单文件</button>
+              <input id="riskUploadInput" class="hidden" type="file" accept=".xlsx,.csv" />
+              <button id="addRiskButton" class="primary-button" type="button">＋ 添加</button>
             </div>
-            <div class="risk-summary-strip">
-              <div><span>当前分类</span><strong id="riskCurrentCategory">用户黑名单</strong></div>
-              <div><span>名单数量</span><strong id="riskTotalCount">—</strong></div>
-              <div><span>启用数量</span><strong id="riskActiveCount">—</strong></div>
-              <div class="risk-toggle-cell"><div><span>整体启用</span><strong id="riskGlobalState">—</strong></div><label class="switch"><input id="riskGlobalToggle" type="checkbox" aria-label="整体启用当前黑名单"/><span></span></label></div>
-            </div>
-            <div class="table-scroll risk-table-wrap">
-              <table class="risk-table">
-                <thead id="riskTableHead"></thead>
-                <tbody id="riskTableBody"></tbody>
-              </table>
-            </div>
-            <div class="risk-list-note"><span class="info-mark">i</span><span>整体开关与单条开关同时开启后生效，命中标为高风险。<a id="riskTemplate" href="/api/risk-lists/USER/template">下载导入模板</a></span></div>
+            <div id="riskOffNote" class="risk-off-note" hidden>该名单整体已停用，目前不会参与审核；重新打开右上角开关后生效。</div>
+            <div id="riskTableWrap" class="risk-table-wrap" aria-live="polite"></div>
+            <div class="risk-foot">整体开关与单条开关同时开启后生效，命中标为高风险。<a id="riskTemplateFoot" href="/api/risk-lists/USER/template">下载导入模板</a></div>
           </section>
         </section>
 
@@ -355,8 +368,9 @@
       </button>
     </section>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <dialog id="riskEditor" class="edit-dialog"><form id="riskEditorForm"><div class="dialog-head"><h2 id="riskEditorTitle">添加名单</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><input id="riskEditId" type="hidden"/><label>名单主体<input id="riskSubject" required placeholder="人员姓名、公司名称或完整地区"/></label><label>分类<input id="riskCategory" placeholder="可选，如经办人、法人"/></label><label id="riskIdentifierLabel">识别号<input id="riskIdentifier" placeholder="证件号、信用代码或地区编码"/></label><label>纳入原因<textarea id="riskReason" rows="3" placeholder="说明核查原因"></textarea></label><label class="inline-check"><input id="riskEntryEnabled" type="checkbox" checked/>启用此记录</label><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button class="primary-button" type="submit">保存名单</button></div></form></dialog>
-    <dialog id="auditDetailDialog" class="audit-dialog"><div class="dialog-head"><h2>申请单审核详情</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><div id="modalAuditContent"></div></dialog>
+    <dialog id="riskEditor" class="edit-dialog risk-dialog"><form id="riskEditorForm" novalidate><div class="risk-dialog-head"><h2 id="riskEditorTitle">添加名单</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><input id="riskEditId" type="hidden"/><div class="risk-dialog-fields"><label>名单主体<input id="riskSubject" placeholder="人员姓名、公司名称或完整地区"/></label><div class="risk-dialog-two"><label>分类<input id="riskCategory" placeholder="可选，如经办人、法人"/></label><label><span id="riskIdentifierLabel">识别号</span><input id="riskIdentifier" placeholder="证件号、信用代码或地区编码"/></label></div><label>纳入原因<textarea id="riskReason" rows="3" placeholder="说明核查原因"></textarea></label><div class="risk-dialog-enabled"><label class="switch"><input id="riskEntryEnabled" type="checkbox" checked aria-label="启用此记录"/><span></span></label>启用此记录</div></div><p id="riskEditorError" class="risk-dialog-error" role="alert"></p><div class="risk-dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button class="primary-button" type="submit">保存</button></div></form></dialog>
+    <dialog id="riskDeleteDialog" class="edit-dialog risk-dialog"><div class="risk-dialog-head"><h2>删除名单记录</h2></div><p id="riskDeleteMessage" class="risk-dialog-message"></p><div class="risk-dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="riskDeleteConfirm" class="primary-button risk-danger-button" type="button">删除</button></div></dialog>
+    <dialog id="auditDetailDialog" class="audit-dialog" aria-label="申请单审核详情"><div id="modalAuditContent"></div></dialog>
     <dialog id="bulkReviewDialog" class="edit-dialog"><div class="dialog-head"><h2>人工复核所选申请</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p class="muted-note">结论按申请单保存，在两种审核方式和后续批次中沿用；撤销操作也保留记录。</p><ul id="bulkReviewApplications" class="bulk-review-applications"></ul><label>人工结论<select id="bulkReviewDecision"><option>无异常</option><option>低风险</option><option>中风险</option><option>高风险</option><option>撤销人工结论</option></select></label><label>复核人员<input id="bulkReviewReviewer" value="海关审核人员"/></label><label>复核说明<textarea id="bulkReviewComment" placeholder="填写核对结果或撤销原因"></textarea></label><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="saveBulkReview" type="button" class="primary-button">保存所选申请的人工结论</button></div></dialog>
     <dialog id="batchConfirmDialog" class="edit-dialog"><div class="dialog-head"><h2>确认开始历史批量审核</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p id="batchConfirmText"></p><p class="muted-note">逐笔执行当前已启用规则，结果保存在独立审核库。</p><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="confirmStartBatch" type="button" class="primary-button">确定开始</button></div></dialog>
     <script src="/assets/management.js?v=20261204.1" defer></script>

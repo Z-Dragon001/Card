@@ -217,17 +217,19 @@ const html=vm.runInContext(`batchResultRowHtml({audit_id:'a1',application_no:'G1
         {rule_id:'N-A02',rule_name:'经办人·一号多人',status:'NOT_HIT'}]},
         {rule_results:[{rule_id:'N-O01',rule_name:'操作员·一人多企',status:'HIT'},
         {rule_id:'N-O01',rule_name:'操作员·一人多企',status:'HIT'}]}]})`,context);
-const meta=html.match(/<div class="history-result-meta">([\s\S]*?)<\/div>/)[1];
-for(const part of ['G123','申请','审核','5 次']) assert.ok(meta.includes(part),part);
+assert.ok(html.startsWith('<tr'),'Results render as table rows');
+for(const part of ['G123','测试企业','data-audit-detail="a1"','data-select-batch-audit="a1"']) assert.ok(html.includes(part),part);
+assert.ok(html.includes('待人工复核'),'Medium risk without manual review waits for review');
 assert.ok(html.includes('经办人·一人多号') && html.includes('操作员·一人多企'));
 assert.ok(!html.includes('经办人·一号多人'),'Non-hit rules must not appear as hits');
-assert.equal((html.match(/操作员·一人多企/g)||[]).length,1,'Repeated operator findings are deduplicated');
-assert.match(html,/审核意见[\s\S]*中风险/);
+assert.equal((html.match(/操作员·一人多企/g)||[]).length,2,'Deduplicated finding appears once in the tooltip and once for screen readers');
+assert.match(html,/审核意见：中风险/);
+assert.ok(html.includes('+1'),'Extra hit rules collapse into a counter');
 const reviewed=vm.runInContext(`batchResultRowHtml({audit_id:'a2',application_no:'G456',risk_level:'NONE',
     human_review:{active:true},verification_status:'COMPLETE',stage_results:[{stage:'OPERATOR',rule_results:[],
     operator_results:[{rule_results:[{rule_id:'N-O04',rule_name:'操作员·一人多号',status:'HIT'}]}]}]})`,context);
 assert.ok(reviewed.includes('操作员·一人多号') && reviewed.includes('已人工复核'));
-assert.match(reviewed,/审核意见[\s\S]*无明显风险/,'Manual decision determines displayed risk');
+assert.match(reviewed,/审核意见：无明显风险/,'Manual decision determines displayed risk');
 const old=vm.runInContext(`batchResultRowHtml({audit_id:'old',application_no:'G0',risk_level:'UNKNOWN',
     verification_status:'HISTORY_UNKNOWN',stage_results:[]})`,context);
 assert.ok(old.includes('历史记录未提供规则明细'),'Missing historical data is not called clear');
@@ -379,3 +381,197 @@ assert.equal(vm.runInContext('tabs[0].classList.active',context),true);
     result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
                           capture_output=True,text=True,encoding='utf-8')
     assert result.returncode==0,result.stderr
+
+
+SINGLE_RESULT_FIXTURE = r'''
+const related=(n,cur)=>Array.from({length:n},(_,i)=>({application_no:i===0?'XB001':'XB00'+(i+1),application_status:'已处理',
+    application_time:'2026-11-01T10:00:00',company_name:'公司'+i,unified_social_credit_code:'USC'+i,company_address:'地址'+i,
+    agent_name:'王建国',agent_id:'4205',agent_phone:'138',legal_person_name:'陈海涛',legal_person_id:'4201',legal_person_phone:'139',
+    operators:[{name:'张敏',person_id:'4205',phone:'136'}],is_current:i===0}));
+const hitA03={rule_id:'N-A03',rule_name:'经办人·一人多企',status:'HIT',risk_level:'HIGH',summary:'经办人关联多家企业',
+    evidence:[{count:11,company_count:11,threshold:10,thresholds:{low:3,medium:5,high:10},related_applications:related(3)}]};
+const missA01={rule_id:'N-A01',rule_name:'经办人·一人多号',status:'NOT_HIT',risk_level:'NONE',summary:'未命中',evidence:[]};
+const opHit={rule_id:'N-O01',rule_name:'操作员·一人多企',status:'HIT',risk_level:'MEDIUM_HIGH',summary:'操作员关联多家企业',subject_ref:'operator:1',
+    evidence:[{count:6,company_count:6,threshold:5,related_applications:related(2)}]};
+const result={audit_id:'a1',application_no:'XB001',business_type:'NEW',origin:'SINGLE',risk_level:'HIGH',
+    summary:{risk_summary:'需重点核查经办人关联企业',generated_by:'rule'},
+    stage_results:[
+      {stage:'AGENT',stage_name:'经办人审核',applicable:true,risk_level:'HIGH',opinion:'',rule_results:[hitA03,missA01],operator_results:[]},
+      {stage:'COMPANY',stage_name:'公司审核',applicable:true,risk_level:'NONE',opinion:'',rule_results:[{rule_id:'N-C01',rule_name:'法人·一人多企',status:'NOT_HIT',risk_level:'NONE',summary:'',evidence:[]}],operator_results:[]},
+      {stage:'OPERATOR',stage_name:'操作员审核',applicable:true,risk_level:'MEDIUM_HIGH',opinion:'',rule_results:[opHit],
+       operator_results:[{sequence:1,name:'张敏',person_id:'4205',risk_level:'MEDIUM_HIGH',opinion:'',rule_results:[opHit]}]}]};
+'''
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_single_review_lists_only_hit_rules_by_stage_with_related_details():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+''' + SINGLE_RESULT_FIXTURE + r'''
+context.result=result;
+const html=vm.runInContext('singleResultHtml(result,[],null)',context);
+assert.ok(html.includes('经办人审核') && html.includes('操作员审核'),'Stages with hits are listed');
+assert.ok(!html.includes('<h3>公司审核'),'Stages without hits are not listed');
+assert.ok(!html.includes('N-A01') && !html.includes('N-C01'),'Non-hit rules never appear');
+assert.equal((html.match(/class="hit-rule"/g)||[]).length,2,'One expandable row per hit rule');
+assert.ok(html.includes('命中 1 项'));
+assert.ok(html.includes('操作员1 · 张敏'),'Operator rules are grouped under the operator');
+assert.ok(html.includes('关联企业 <b>11</b> 家 · 阈值 ≥ 10'),'Row shows count and threshold');
+assert.ok(html.includes('查看关联详情'));
+assert.ok(html.includes('current-evidence-row') && html.includes('XB001'),'Related applications mark the current one');
+assert.ok(html.includes('concl-HIGH') && html.includes('高风险'),'Conclusion card shows effective risk');
+assert.ok(!html.includes('已执行的审核规则未命中任何风险'));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_single_review_never_calls_unfinished_checks_clear():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+context.pending={business_type:'NEW',risk_level:'UNKNOWN',summary:{risk_summary:'尚有核验未完成'},stage_results:[
+  {stage:'COMPANY',stage_name:'公司审核',applicable:true,risk_level:'UNKNOWN',opinion:'',operator_results:[],
+   rule_results:[{rule_id:'N-C08',rule_name:'企业登记与经营司法风险',status:'NOT_EVALUATED',risk_level:'UNKNOWN',summary:'本次未执行企业核验',evidence:[]}]}]};
+context.clear={business_type:'NEW',risk_level:'NONE',summary:{risk_summary:'无异常'},stage_results:[
+  {stage:'AGENT',stage_name:'经办人审核',applicable:true,risk_level:'NONE',opinion:'',operator_results:[],
+   rule_results:[{rule_id:'N-A01',rule_name:'x',status:'NOT_HIT',risk_level:'NONE',summary:'',evidence:[]}]}]};
+const pending=vm.runInContext('singleResultHtml(pending,[],null)',context);
+assert.ok(pending.includes('待核验') && pending.includes('本次未执行企业核验'));
+assert.ok(!pending.includes('已执行的审核规则未命中任何风险'),'Unfinished checks are not described as clear');
+const clear=vm.runInContext('singleResultHtml(clear,[],null)',context);
+assert.ok(clear.includes('已执行的审核规则未命中任何风险') && !clear.includes('hit-rule'));
+const human=vm.runInContext(`singleResultHtml({...clear,risk_level:'LOW',human_review:{active:true,decision:'低风险',reviewer:'张三',created_at:'2026-12-04T10:00:00',comment:'已核实'}},[],null)`,context);
+assert.ok(human.includes('已人工复核') && human.includes('已核实') && human.includes('人工结论'));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_single_review_shows_a_short_labelled_summary_inside_the_conclusion_card():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const hit={rule_id:'N-A03',rule_name:'经办人·一人多企',status:'HIT',risk_level:'HIGH',summary:'s',evidence:[]};
+const base={business_type:'NEW',risk_level:'HIGH',stage_results:[{stage:'AGENT',stage_name:'经办人审核',applicable:true,rule_results:[hit],operator_results:[]}]};
+context.llm={...base,summary:{risk_summary:'模型认为需核查经办人',key_findings:['不应展示的长列表'],suggested_actions:['不应展示'],generated_by:'llm:qwen'}};
+context.rules={...base,summary:{risk_summary:'命中1项风险规则',generated_by:'rules'}};
+context.fallback={...base,summary:{risk_summary:'命中1项风险规则',generated_by:'rules:model_fallback'}};
+context.none={...base,summary:{risk_summary:'',generated_by:'rules'}};
+context.manual={...base,human_review:{active:true,decision:'低风险',reviewer:'张三',created_at:'2026-12-04T10:00:00',comment:''},summary:{risk_summary:'模型摘要',generated_by:'llm:qwen'}};
+const llm=vm.runInContext('singleResultHtml(llm,[],null)',context);
+assert.ok(llm.indexOf('class="ai-bar') > llm.indexOf('class="concl ') && llm.indexOf('class="ai-bar') < llm.indexOf('hit-group'),'Summary sits inside the conclusion card, above the rule groups');
+assert.ok(llm.includes('<em>AI 摘要</em>') && llm.includes('模型认为需核查经办人'));
+assert.ok(!llm.includes('不应展示'),'Only the one-line summary is shown');
+const rules=vm.runInContext('singleResultHtml(rules,[],null)',context);
+assert.ok(rules.includes('<em>审核摘要</em>') && !rules.includes('AI 摘要'),'Rule text is never labelled as AI');
+assert.ok(vm.runInContext('singleResultHtml(fallback,[],null)',context).includes('模型调用失败'),'Fallback reason is available as a tooltip');
+assert.ok(!vm.runInContext('singleResultHtml(none,[],null)',context).includes('ai-bar'));
+assert.ok(!vm.runInContext('singleResultHtml(manual,[],null)',context).includes('ai-bar'),'A human conclusion replaces the machine summary');
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_batch_detail_dialog_uses_review_layout_with_navigation_and_decision_bar():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+''' + SINGLE_RESULT_FIXTURE + r'''
+context.result={...result,origin:'BATCH',company_name:'测试公司',application_status:'已处理',created_at:'2026-12-04T10:00:00'};
+vm.runInContext("batchVisibleRows=[{audit_id:'x0'},{audit_id:'a1'},{audit_id:'x2'}]",context);
+const head=vm.runInContext("auditDialogHeadHtml(result,true,auditDialogNav('a1'))",context);
+assert.ok(head.includes('XB001') && head.includes('测试公司') && head.includes('历史批量审核'));
+assert.ok(head.includes('modalAuditVersionSelect') && head.includes('2 / 3'),'Shows position inside the current page');
+assert.ok(!/id="auditDialogPrev"[^>]*disabled/.test(head) && !/id="auditDialogNext"[^>]*disabled/.test(head),'Middle row can go both ways');
+const first=vm.runInContext("auditDialogHeadHtml(result,true,auditDialogNav('x0'))",context);
+assert.ok(/id="auditDialogPrev"[^>]*disabled/.test(first),'First row has no previous');
+const last=vm.runInContext("auditDialogHeadHtml(result,true,auditDialogNav('x2'))",context);
+assert.ok(/id="auditDialogNext"[^>]*disabled/.test(last),'Last row has no next');
+const stray=vm.runInContext("auditDialogHeadHtml(result,true,auditDialogNav('missing'))",context);
+assert.ok(!stray.includes('audit-dialog-pos'),'No position shown for a record that is not on this page');
+const single=vm.runInContext("auditDialogHeadHtml({...result,origin:'SINGLE'},false,auditDialogNav('a1'))",context);
+assert.ok(single.includes('实时辅助审核') && !single.includes('auditDialogPrev'),'Real-time records are read-only with no list navigation');
+const bar=vm.runInContext("auditDialogDecisionHtml(result)",context);
+for(const id of ['batchDecisionSelect','batchDecisionComment','batchDecisionReviewer','batchSaveDecision','batchSaveDecisionNext'])assert.ok(bar.includes(id),id);
+assert.ok(!bar.includes('撤销人工结论'),'Revoke is only offered after a human conclusion exists');
+assert.ok(vm.runInContext("auditDialogDecisionHtml({...result,human_review:{active:true}})",context).includes('撤销人工结论'));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_rule_card_shows_units_dirty_state_and_threshold_problems():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const rule="{id:'N-A03',name:'经办人·一人多企',description:'同一经办人办理多家企业',enabled:true,implemented:true,fixed_risk:false,threshold:{low:3,medium:5,high:10}}";
+const clean=vm.runInContext(`renderRuleCard(${rule})`,context);
+assert.ok(clean.indexOf('rule-code')<clean.indexOf('<h4')&&clean.indexOf('<h4')<clean.indexOf('data-rule-toggle'),'Code, title and switch share one row');
+assert.ok(clean.includes('<em>家</em>'),'One-person-many-companies counts companies');
+assert.ok(/data-save-threshold="N-A03"[^>]*hidden/.test(clean),'Save stays hidden until something changes');
+assert.ok(!clean.includes('rule-invalid'));
+assert.ok(vm.runInContext("renderRuleCard({...("+rule+"),id:'N-A01'})",context).includes('<em>个</em>'));
+assert.ok(vm.runInContext("renderRuleCard({...("+rule+"),id:'N-A02'})",context).includes('<em>人</em>'));
+vm.runInContext("ruleDrafts.set('N-A03',{low:3,medium:6,high:12})",context);
+const dirty=vm.runInContext(`renderRuleCard(${rule})`,context);
+assert.ok(dirty.includes('rule-save-state dirty')&&dirty.includes('未保存'));
+assert.ok(!/data-save-threshold="N-A03"[^>]*hidden/.test(dirty)&&!/data-save-threshold="N-A03"[^>]*disabled/.test(dirty),'Valid edits can be saved');
+vm.runInContext("ruleDrafts.set('N-A03',{low:5,medium:5,high:10})",context);
+const bad=vm.runInContext(`renderRuleCard(${rule})`,context);
+assert.ok(bad.includes('rule-invalid')&&bad.includes('须满足'),'Invalid thresholds are flagged with the reason');
+assert.ok(/data-save-threshold="N-A03"[^>]*disabled/.test(bad),'Invalid thresholds cannot be saved');
+vm.runInContext("ruleDrafts.clear()",context);
+const fixed=vm.runInContext("renderRuleCard({id:'B-A01',name:'经办人·黑名单用户',description:'x',enabled:true,implemented:true,fixed_risk:true,threshold:null})",context);
+assert.ok(fixed.includes('固定高风险')&&fixed.includes('由风险名单自动判定')&&!fixed.includes('data-save-threshold'));
+const ext=vm.runInContext("renderRuleCard({id:'N-C08',name:'企业登记与经营司法风险',executor:'enterprise_risk',description:'x',fixed_risk:true,implemented:true,enabled:true})",context);
+assert.ok(ext.includes('审核时查询企查查，任一风险命中'));
+const pending=vm.runInContext("renderRuleCard({id:'C-01',name:'制卡后短期内申请注销',description:'x',enabled:false,implemented:false,fixed_risk:false})",context);
+assert.ok(pending.includes('待完善')&&pending.includes('当前暂不参与审核')&&/data-rule-toggle="C-01"[^>]*disabled/.test(pending));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_risk_list_renders_rows_empty_states_and_escapes_data():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const row="{id:'r1',subject:'<b>张三</b>',category:'经办人',identifier:'4201',reason:'因虚假申报被列入',enabled:true,updated_at:'2026-12-04T13:49:00'}";
+const html=vm.runInContext(`riskRowHtml(${row})`,context);
+assert.ok(!html.includes('<b>张三</b>')&&html.includes('&lt;b&gt;'),'Subject is escaped');
+assert.ok(html.includes('data-risk-toggle="r1"')&&html.includes('checked')&&html.includes('data-edit-risk="r1"')&&html.includes('data-delete-risk="r1"'));
+assert.ok(html.includes('12-04 13:49')&&html.includes('risk-category'));
+const off=vm.runInContext(`riskRowHtml({...${row},enabled:false,category:'',reason:''})`,context);
+assert.ok(off.includes('risk-row-off')&&!/data-risk-toggle="r1"[^>]*checked/.test(off),'Disabled entries are dimmed and unchecked');
+assert.ok(off.includes('risk-muted'),'Missing category shows a quiet dash');
+const meta="riskTabMeta.USER";
+const table=vm.runInContext(`riskTableHtml({all_count:1,items:[${row}]},${meta})`,context);
+assert.ok(table.includes('<table class="risk-table">')&&table.includes('证件号（支持护照）'));
+const empty=vm.runInContext(`riskTableHtml({all_count:0,items:[]},${meta})`,context);
+assert.ok(empty.includes('用户黑名单还是空的')&&empty.includes('data-risk-action="add"')&&empty.includes('data-risk-action="upload"'));
+const filtered=vm.runInContext(`riskTableHtml({all_count:3,items:[]},${meta})`,context);
+assert.ok(filtered.includes('没有符合条件的记录')&&!filtered.includes('data-risk-action'),'A filter with no hits is not an empty list');
+assert.ok(vm.runInContext("riskTableHtml({all_count:1,items:[]},riskTabMeta.REGION)",context).includes('没有符合条件'));
+assert.ok(vm.runInContext("riskTableHtml({all_count:1,items:[{id:'x',subject:'a',enabled:true}]},riskTabMeta.REGION)",context).includes('地区编码（可选）'));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr

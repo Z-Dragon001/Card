@@ -5,6 +5,7 @@ const state = {
   audit: null,
   history: [],
   historyPage: 1,
+  historyFilter: 'all',
   batchAudit: null,
   jobs: [],
   rules: [],
@@ -12,6 +13,7 @@ const state = {
   assistantBusinessType: "NEW",
   assistantAudit: null,
   riskTab: "USER",
+  riskStatus: "",
 };
 let historyLoadSequence = 0, singleDetailSequence = 0;
 
@@ -93,6 +95,7 @@ function setView(view) {
   $$(".view").forEach((item) => item.classList.remove("active"));
   $(`#${view}View`).classList.add("active");
   window.scrollTo(0,0);
+  if (view === "single") $("#applicationNoInput").focus();
   if (view === "batch") { loadBatchApplications(); loadBatchWorkspace(); }
   if (view === "rules") loadRules();
   if (view === "riskList") renderRiskList();
@@ -126,12 +129,13 @@ async function loadHistory() {
   list.classList.add("loading");
   try {
     const query = encodeURIComponent($("#historySearchInput").value.trim());
-    const data = await api(`/api/audits/history/search?origin=SINGLE&query=${query}&page_size=30&page=${state.historyPage}`);
+    const extra = ({high:'&risk_level=HIGH',todo:'&risk_preset=MID_PLUS&manual_status=UNREVIEWED'})[state.historyFilter] || '';
+    const data = await api(`/api/audits/history/search?origin=SINGLE&query=${query}&page_size=30&page=${state.historyPage}${extra}`);
     if (sequence !== historyLoadSequence) return;
     state.history = data.items;
     $("#historyCount").textContent = `${data.total} 条`;
     $("#statHistory").textContent = data.total;
-    list.innerHTML = data.items.length ? data.items.map(item => historyItemHtml(item,'SINGLE',state.audit?.audit_id)).join('') : '<div class="empty-list">暂无匹配的实时辅助审核记录。</div>';
+    list.innerHTML = data.items.length ? data.items.map(item => historyItemHtml(item,'SINGLE',state.audit?.audit_id)).join('') : `<div class="empty-list">${state.historyFilter === 'all' ? '暂无匹配的实时辅助审核记录。' : '当前筛选下没有记录。'}</div>`;
     $('#historyPager').innerHTML = historyPagerHtml(state.historyPage,data.total,30,'single');
     $$('#historyList [data-audit-id]').forEach(item => item.addEventListener('click',() => selectHistory(item.dataset.auditId)));
     $$('[data-single-page]').forEach(button => button.addEventListener('click',() => {state.historyPage=Number(button.dataset.singlePage);loadHistory();}));
@@ -160,14 +164,42 @@ async function selectHistory(auditId) {
   }
 }
 
-async function runAuditByApplicationNo(event) {
-  event?.preventDefault();
-  const applicationNo = $("#applicationNoInput").value.trim();
-  const businessType = $("#singleBusinessType").value;
-  if (!applicationNo) return toast("请输入申请单号");
+const SINGLE_TYPE_KEY = "card-audit.singleBusinessType";
+
+function rememberedBusinessType() {
+  try { return window.localStorage?.getItem(SINGLE_TYPE_KEY) || ""; } catch { return ""; }
+}
+
+function rememberBusinessType(value) {
+  try { window.localStorage?.setItem(SINGLE_TYPE_KEY,value); } catch { /* storage may be unavailable */ }
+}
+
+function cleanApplicationNo(value) {
+  return String(value ?? "").replace(/\s+/g,"");
+}
+
+function showAuditPending(applicationNo, businessType) {
+  $("#emptyDetail").classList.add("hidden");
+  $("#applicationDetail").classList.remove("hidden");
+  $("#detailNo").textContent = applicationNo;
+  $("#detailCompany").textContent = "正在审核…";
+  $("#detailMeta").innerHTML = `<span>${escapeHtml(businessTypeText(businessType))}</span>`;
+  $("#auditResult").innerHTML = auditPendingHtml();
+  $("#decisionBar").classList.add("hidden");
+  $("#rerunAudit").disabled = true;
+}
+
+function restoreAfterFailedAudit() {
+  $("#rerunAudit").disabled = false;
+  if (state.audit) renderAuditResult(state.audit, []);
+  else { $("#applicationDetail").classList.add("hidden"); $("#emptyDetail").classList.remove("hidden"); }
+}
+
+async function runAudit(applicationNo, businessType) {
   const button = $("#runAudit");
   button.disabled = true;
   button.textContent = "正在审核…";
+  showAuditPending(applicationNo, businessType);
   try {
     const result = await api("/api/audits/single", {
       method: "POST",
@@ -179,15 +211,35 @@ async function runAuditByApplicationNo(event) {
       }),
     });
     state.audit = result;
+    $("#rerunAudit").disabled = false;
     renderAuditResult(result, []);
     await loadHistory();
     toast(`${businessTypeText(businessType)}业务审核已完成`);
+    return true;
   } catch (error) {
+    restoreAfterFailedAudit();
     toast(error.message);
+    return false;
   } finally {
     button.disabled = false;
     button.textContent = "开始审核";
+    $("#applicationNoInput").focus();
   }
+}
+
+async function runAuditByApplicationNo(event) {
+  event?.preventDefault();
+  const applicationNo = cleanApplicationNo($("#applicationNoInput").value);
+  const businessType = $("#singleBusinessType").value;
+  if (!applicationNo) return toast("请输入申请单号");
+  rememberBusinessType(businessType);
+  const ok = await runAudit(applicationNo, businessType);
+  if (ok) $("#applicationNoInput").select();
+}
+
+async function rerunCurrentAudit() {
+  if (!state.audit) return runAuditByApplicationNo();
+  await runAudit(state.audit.application_no, state.audit.business_type || "NEW");
 }
 
 function renderAuditResult(result, decisions = [], reviewState = null) {
@@ -197,16 +249,38 @@ function renderAuditResult(result, decisions = [], reviewState = null) {
   $("#detailCompany").textContent = result.company_name || "企业名称未保存";
   $("#detailMeta").innerHTML = [result.application_status,businessTypeText(result.business_type),`申请 ${formatDate(result.application_time)}`,`审核 ${formatDate(result.created_at)}`].map(v => `<span>${escapeHtml(v)}</span>`).join("") + '<select id="auditVersionSelect" aria-label="选择历史审核版本"></select>';
   $("#auditVersionSelect").addEventListener("change",e => selectHistory(e.target.value));
-  $("#auditResult").innerHTML = reviewStateNotice(reviewState) + auditContentHtml(result,decisions,true);
-  bindRiskSelector("#decisionSelect");
-  $("#saveDecision").addEventListener("click",saveDecision);
+  $("#auditResult").innerHTML = singleResultHtml(result,decisions,reviewState);
+  $("#auditResult").scrollTop = 0;
+  renderDecisionBar(result);
   loadAuditVersions(result);
 }
 
-async function saveDecision() {
+function renderDecisionBar(result) {
+  const select = $("#decisionSelect");
+  [...select.querySelectorAll("[data-revoke-option]")].forEach(option => option.remove());
+  if (result.human_review?.active) {
+    const option = new Option("撤销人工结论","撤销人工结论");
+    option.dataset.revokeOption = "1";
+    select.add(option);
+  }
+  select.value = "";
+  $("#decisionComment").value = "";
+  $("#decisionBar").classList.remove("hidden");
+}
+
+function nextPendingAuditId(currentId) {
+  const rows = state.history || [];
+  const index = rows.findIndex(item => item.audit_id === currentId);
+  const after = index >= 0 ? rows.slice(index + 1) : rows;
+  const candidate = after.find(item => item.audit_id !== currentId && !item.human_review?.active);
+  return candidate?.audit_id || "";
+}
+
+async function saveDecision(goNext = false) {
   if (!state.audit) return;
   if (!$("#decisionSelect").value) return toast("请选择人工复核风险等级");
   const reviewed = state.audit;
+  const nextId = goNext === true ? nextPendingAuditId(reviewed.audit_id) : "";
   try {
     await api(`/api/audits/${encodeURIComponent(reviewed.audit_id)}/decision`, {
       method: "POST",
@@ -214,11 +288,28 @@ async function saveDecision() {
     });
     toast("人工审核结论已保存");
     await refreshAssistantReviews(reviewed);
+    if (goNext === true) {
+      await loadHistory();
+      if (nextId) await selectHistory(nextId);
+      else { toast("已无待复核记录"); $("#applicationNoInput").focus(); }
+      return;
+    }
     if (state.audit?.audit_id === reviewed.audit_id) await selectHistory(reviewed.audit_id);
     await loadHistory();
   } catch (error) {
     toast(error.message);
   }
+}
+
+function setHistoryFilter(filter) {
+  state.historyFilter = filter;
+  state.historyPage = 1;
+  $$("[data-history-filter]").forEach(chip => {
+    const active = chip.dataset.historyFilter === filter;
+    chip.classList.toggle("active", active);
+    chip.setAttribute("aria-pressed", String(active));
+  });
+  loadHistory();
 }
 
 async function refreshSource() {
@@ -520,14 +611,23 @@ function bindEvents() {
   enableAssistantDragging();bindManagementEvents();bindChartsEvents();
   $$(".nav-item").forEach(item => item.addEventListener("click",() => setView(item.dataset.view)));
   $("#singleAuditForm").addEventListener("submit",runAuditByApplicationNo);
-  $("#rerunAudit").addEventListener("click",runAuditByApplicationNo);
+  $("#rerunAudit").addEventListener("click",rerunCurrentAudit);
+  $("#saveDecision").addEventListener("click",() => saveDecision(false));
+  $("#saveDecisionNext").addEventListener("click",() => saveDecision(true));
+  $$("[data-history-filter]").forEach(chip => chip.addEventListener("click",() => setHistoryFilter(chip.dataset.historyFilter)));
+  $("#singleBusinessType").addEventListener("change",e => rememberBusinessType(e.target.value));
+  document.addEventListener("keydown",event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && state.view === "single" && !$("#decisionBar").classList.contains("hidden")) {
+      event.preventDefault();saveDecision(true);
+    }
+  });
   $("#historySearchButton").addEventListener("click",() => {state.historyPage=1;loadHistory();});
   $("#historySearchInput").addEventListener("keydown",e => {if(e.key==="Enter"){state.historyPage=1;loadHistory();}});
   $("#refreshSource").addEventListener("click",refreshSource);
-  $$('[data-risk-tab]').forEach(button => button.addEventListener('click',() => {state.riskTab=button.dataset.riskTab;renderRiskList();}));
+  $$('[data-risk-tab]').forEach(button => button.addEventListener('click',() => {state.riskTab=button.dataset.riskTab;state.riskStatus='';$("#riskSearch").value='';renderRiskList();}));
+  $$('[data-risk-status]').forEach(button => button.addEventListener('click',() => {state.riskStatus=button.dataset.riskStatus;renderRiskList();}));
   let riskSearchTimer;
   $("#riskSearch").addEventListener("input",() => {clearTimeout(riskSearchTimer);riskSearchTimer=setTimeout(renderRiskList,220);});
-  $("#riskStatus").addEventListener("change",renderRiskList);
   $("#riskUploadButton").addEventListener("click",() => $("#riskUploadInput").click());
   $("#riskUploadInput").addEventListener("change",uploadRisks);
   $("#startBatch").addEventListener("click",startBatch);$("#reloadJobs").addEventListener("click",loadBatchWorkspace);
@@ -541,6 +641,9 @@ function bindEvents() {
 
 async function init() {
   bindEvents();
+  const remembered = rememberedBusinessType();
+  if (remembered && [...$("#singleBusinessType").options].some(o => o.value === remembered)) $("#singleBusinessType").value = remembered;
+  $("#applicationNoInput").focus();
   await Promise.all([loadHealth(),loadHistory(),loadRules()]);
 }
 init();

@@ -138,6 +138,8 @@ def search_audit_history(
     latest_only: bool = True,
     business_type: BusinessType | None = None,
     origin: Literal['SINGLE','BATCH'] = 'SINGLE',
+    manual_status: Literal['','ACTIVE','UNREVIEWED','NEW_FACTS','REVOKED'] = '',
+    risk_preset: Literal['','MID_PLUS'] = '',
 ):
     _, _, store = _services(request)
     if date_from and date_to and date_from>date_to:
@@ -154,6 +156,8 @@ def search_audit_history(
         latest_only=latest_only,
         business_type=business_type,
         origin=origin,
+        manual_status=manual_status,
+        risk_preset=risk_preset,
         freshness_resolver=_freshness_resolver(request),
     )
     return {"items": items, "total": total, "page": page, "page_size": page_size}

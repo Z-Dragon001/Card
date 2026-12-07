@@ -268,3 +268,31 @@ def test_frontend_assets_revalidate_after_upgrade(workbook_path, tmp_path):
         import re
         for src in re.findall(r'<script src="([^"]+)"', page.text):
             assert client.get(src).status_code == 200
+
+
+def test_single_history_search_supports_review_and_risk_preset_filters(workbook_path, tmp_path):
+    settings = Settings(
+        data_source_type="excel",
+        excel_path=workbook_path,
+        new_excel_path=workbook_path,
+        system_db_path=tmp_path / "system.db",
+        snapshot_dir=tmp_path / "snapshots",
+        rule_config_path=ROOT / "config" / "rules.json",
+        llm_provider="disabled",
+        enterprise_provider="disabled",
+    )
+    with TestClient(create_app(settings)) as client:
+        login = client.post("/api/auth/login", json={"username": "root", "password": "123456"})
+        assert login.status_code == 200
+        audit = client.post("/api/audits/single", json={"application_no": "A001", "include_llm_summary": False})
+        assert audit.status_code == 200
+
+        unreviewed = client.get("/api/audits/history/search", params={"manual_status": "UNREVIEWED"}).json()
+        reviewed = client.get("/api/audits/history/search", params={"manual_status": "ACTIVE"}).json()
+        mid_plus = client.get("/api/audits/history/search", params={"risk_preset": "MID_PLUS", "manual_status": "UNREVIEWED"})
+        invalid = client.get("/api/audits/history/search", params={"manual_status": "BOGUS"})
+
+        assert unreviewed["total"] == 1
+        assert reviewed["total"] == 0
+        assert mid_plus.status_code == 200
+        assert invalid.status_code == 422

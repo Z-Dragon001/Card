@@ -117,3 +117,95 @@ def test_extension_details_escape_data_and_preserve_existing_evidence_types():
     assert "名单公司" in html and "APP-RELATED" in html
     assert "138****8000" in html and "测试人员" in html
     assert "暂无关联记录" not in html
+
+
+def render_extension_result(result):
+    if not shutil.which("node"):
+        pytest.skip("Node required")
+    script = r'''
+const fs = require('node:fs'), vm = require('node:vm');
+const element = {setAttribute(){}, append(){}, addEventListener(){},
+  querySelector(){return this}, querySelectorAll(){return []},
+  classList:{add(){},contains(){return false}}, style:{setProperty(){}}};
+const context = vm.createContext({
+  document:{getElementById(){return null},createElement(){return element},documentElement:element},
+  window:{addEventListener(){}},
+  chrome:{runtime:{sendMessage(message,callback){callback({ok:true,data:{}})}}}
+});
+const code=fs.readFileSync('browser_extension/content.js','utf8')
+  .replace(/\}\)\(\);\s*$/, 'globalThis.renderResultForTest = resultHtml;})();');
+vm.runInContext(code,context);
+process.stdout.write(context.renderResultForTest(JSON.parse(fs.readFileSync(0,'utf8'))));
+'''
+    out = subprocess.run([shutil.which("node"), "-e", script], input=json.dumps(result), cwd=ROOT,
+                         capture_output=True, encoding="utf-8")
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+def extension_related(n):
+    return [{"application_no": f"XB{i:03d}", "application_status": "已处理", "company_name": f"公司{i}",
+             "unified_social_credit_code": f"USC{i}", "company_address": f"地址{i}", "agent_name": "王建国",
+             "agent_id": "4205", "agent_phone": "138", "legal_person_name": "陈海涛", "legal_person_id": "4201",
+             "legal_person_phone": "139", "operators": [{"name": "张敏", "person_id": "4205", "phone": "136"}],
+             "is_current": i == 0} for i in range(n)]
+
+
+def test_extension_result_lists_only_hit_rules_with_related_application_cards():
+    hit = {"rule_id": "N-A03", "rule_name": "经办人·一人多企", "status": "HIT", "risk_level": "HIGH",
+           "summary": "经办人关联多家企业",
+           "evidence": [{"count": 11, "company_count": 11, "threshold": 10,
+                         "thresholds": {"low": 3, "medium": 5, "high": 10}, "related_applications": extension_related(7)}]}
+    miss = {"rule_id": "N-A01", "rule_name": "经办人·一人多号", "status": "NOT_HIT", "risk_level": "NONE",
+            "summary": "未命中", "evidence": []}
+    op = {"rule_id": "N-O01", "rule_name": "操作员·一人多企", "status": "HIT", "risk_level": "MEDIUM_HIGH",
+          "summary": "操作员关联多家企业", "subject_ref": "operator:1",
+          "evidence": [{"count": 6, "company_count": 6, "threshold": 5, "related_applications": extension_related(2)}]}
+    result = {"company_name": "测试公司", "application_no": "XB000", "business_type": "NEW", "risk_level": "HIGH",
+              "summary": {"risk_summary": "需重点核查"}, "rule_results": [hit, miss, op],
+              "stage_results": [
+                  {"stage": "AGENT", "stage_name": "经办人审核", "applicable": True, "risk_level": "HIGH",
+                   "opinion": "", "rule_results": [hit, miss], "operator_results": []},
+                  {"stage": "COMPANY", "stage_name": "公司审核", "applicable": True, "risk_level": "NONE",
+                   "opinion": "", "rule_results": [], "operator_results": []},
+                  {"stage": "OPERATOR", "stage_name": "操作员审核", "applicable": True, "risk_level": "MEDIUM_HIGH",
+                   "opinion": "", "rule_results": [op],
+                   "operator_results": [{"sequence": 1, "name": "张敏", "person_id": "4205",
+                                         "risk_level": "MEDIUM_HIGH", "opinion": "", "rule_results": [op]}]}]}
+    html = render_extension_result(result)
+    assert "经办人审核" in html and "操作员审核" in html
+    assert "公司审核" not in html, "stages without hits are hidden"
+    assert "N-A01" not in html, "non-hit rules never appear"
+    assert html.count('class="card-audit-rule-detail"') == 2
+    assert "命中 1 项" in html
+    assert "操作员1 · 张敏" in html
+    assert "关联企业 <b>11</b> 家 · 阈值 ≥ 10" in html
+    assert "查看关联详情" in html
+    assert "当前申请单" in html
+    assert html.count('class="card-audit-rel-card') == 5 + 2, "only the first five cards are rendered up front"
+    assert "继续显示关联记录（5 / 7）" in html
+
+
+def test_extension_result_never_calls_unfinished_checks_clear():
+    pending = {"company_name": "测试公司", "application_no": "XB000", "business_type": "NEW", "risk_level": "UNKNOWN",
+               "summary": {"risk_summary": "待核验"}, "rule_results": [],
+               "stage_results": [{"stage": "COMPANY", "stage_name": "公司审核", "applicable": True,
+                                  "risk_level": "UNKNOWN", "opinion": "", "operator_results": [], "rule_results": []}]}
+    html = render_extension_result(pending)
+    assert "待核验" in html and "未命中不等于无风险" in html
+    assert "已执行的审核规则未命中任何风险" not in html
+    clear = {**pending, "risk_level": "NONE"}
+    assert "已执行的审核规则未命中任何风险" in render_extension_result(clear)
+
+
+def test_extension_shows_one_short_labelled_summary_bar():
+    base = {"company_name": "测试公司", "application_no": "XB000", "business_type": "NEW", "risk_level": "HIGH",
+            "rule_results": [], "stage_results": []}
+    llm = render_extension_result({**base, "summary": {"risk_summary": "模型认为需核查", "key_findings": ["不应展示"],
+                                                       "suggested_actions": ["不应展示"], "generated_by": "llm:qwen"}})
+    assert "<em>AI 摘要</em>" in llm and "模型认为需核查" in llm
+    assert "不应展示" not in llm
+    rules = render_extension_result({**base, "summary": {"risk_summary": "命中1项", "generated_by": "rules"}})
+    assert "<em>审核摘要</em>" in rules and "AI 摘要" not in rules
+    fallback = render_extension_result({**base, "summary": {"risk_summary": "命中1项", "generated_by": "rules:model_fallback"}})
+    assert "模型调用失败" in fallback

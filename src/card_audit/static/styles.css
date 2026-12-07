@@ -1104,3 +1104,73 @@ button:disabled { cursor:default;opacity:.5; }
 .combined-risk-filters label { display:inline-flex;align-items:center;gap:6px; }
 .combined-risk-filters input { width:15px;height:15px;min-height:0;accent-color:#1764dc; }
 .row-rule-counts { color:#7e8fa4; }
+
+/* Batch history redesign: table-based results aligned with the batch-record cards. */
+.batch-results-panel .batch-results-head { flex-wrap:nowrap;padding:18px 22px;border-bottom:0; }
+.batch-results-title h2 { display:flex;align-items:center;gap:12px;margin:0;font-size:17px;font-weight:700;color:#1d2939; }
+.batch-results-title .count-pill { min-width:30px;padding:3px 10px;border-radius:999px;color:#2f8a5b;background:#e8f6ee;font-size:12px;font-weight:700;text-align:center; }
+.batch-results-actions { display:flex;align-items:center;gap:10px;flex:0 0 auto; }
+.batch-results-actions button { padding:11px 20px;border-radius:9px;font-size:13px;font-weight:600;white-space:nowrap; }
+.batch-results-actions .primary-button:disabled { opacity:.45;cursor:not-allowed; }
+.batch-results-actions .secondary-button { background:#fff;border:1px solid #d9e0ea;color:#344054; }
+.batch-result-filters { padding:0 22px 16px;background:#fff;border-bottom:0; }
+.batch-quick-filters { display:grid;grid-template-columns:repeat(3,minmax(110px,150px)) minmax(160px,1fr) auto auto auto;gap:10px;align-items:center; }
+.batch-quick-filters select,.batch-quick-filters input { width:100%;min-width:0;height:42px;padding:0 12px;border:1px solid #e1e7ef;border-radius:9px;background:#f6f8fb;color:#344054;font-size:13px; }
+.batch-quick-filters .primary-button,.batch-quick-filters .secondary-button { height:42px;padding:0 22px;border-radius:9px;font-size:13px;font-weight:600;white-space:nowrap; }
+.batch-advanced-toggle { padding:0 4px;color:#3b6fd8;font-size:13px;white-space:nowrap; }
+.batch-advanced-filters { margin-top:14px;padding:16px;border:1px solid #e6ecf3;border-radius:12px;background:#f9fbfe; }
+.batch-advanced-filters[hidden] { display:none; }
+.batch-advanced-filters .batch-result-filter-grid + .batch-advanced-title { margin:16px 0 10px;color:#3b5c80;font-size:12px;font-weight:700; }
+.batch-advanced-filters .combined-risk-filters { margin-top:14px; }
+.batch-table-wrap { overflow-x:auto;padding:0 22px; }
+.batch-table { width:100%;min-width:900px;border-collapse:separate;border-spacing:0;table-layout:fixed; }
+.batch-table thead th { padding:13px 10px;background:#f4f6fa;color:#667085;font-size:12px;font-weight:600;text-align:left;white-space:nowrap; }
+.batch-table thead th:first-child { border-radius:10px 0 0 10px; }
+.batch-table thead th:last-child { border-radius:0 10px 10px 0; }
+.batch-table th.col-select,.batch-table td.col-select { width:44px;padding-left:14px;padding-right:0; }
+.batch-table th:nth-child(2) { width:19%; }
+.batch-table th:nth-child(3) { width:21%; }
+.batch-table th:nth-child(4) { width:92px; }
+.batch-table th:nth-child(5) { width:23%; }
+.batch-table th:nth-child(6) { width:104px; }
+.batch-table th:nth-child(7) { width:88px; }
+.batch-table th:nth-child(8) { width:84px; }
+.batch-table input[type="checkbox"] { width:16px;height:16px;min-height:0;accent-color:#1b65dc;vertical-align:middle; }
+.batch-table td { padding:13px 10px;border-bottom:1px solid #edf0f4;color:#344054;font-size:13px;vertical-align:middle; }
+.batch-table .batch-row-item { transition:background-color .12s; }
+.batch-table .batch-row-item:hover { background:#fafcff; }
+.batch-table .batch-row-item.selected { background:#f1f6ff; }
+.batch-table td .batch-cell-note { display:block;margin-top:3px;overflow:hidden;color:#98a2b3;font-size:11px;text-overflow:ellipsis;white-space:nowrap; }
+.batch-table .col-no .batch-result-number { color:#2f62d9;font-weight:600;font-size:13px; }
+.batch-table .col-company strong { display:block;overflow:hidden;font-size:13px;font-weight:500;text-overflow:ellipsis;white-space:nowrap; }
+.batch-table .col-time { color:#8a94a6;font-size:12px; }
+.batch-table .rule-hits { display:flex;align-items:center;gap:8px;min-width:0; }
+.batch-table .rule-chip { display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%; }
+.batch-table .rule-chip b { flex:0 0 auto;padding:2px 7px;border-radius:6px;background:#eaf0fb;color:#2f4f8f;font-size:11px;font-weight:700; }
+.batch-table .rule-chip em { overflow:hidden;font-style:normal;text-overflow:ellipsis;white-space:nowrap; }
+.batch-table .rule-more { flex:0 0 auto;padding:2px 8px;border-radius:999px;background:#f0f2f5;color:#667085;font-size:11px;font-weight:600; }
+.batch-table .rule-empty { color:#b3bccb;font-size:12px; }
+.batch-status { display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-size:13px; }
+.batch-status i { width:8px;height:8px;border-radius:50%;background:#98a2b3; }
+.batch-status-ok i { background:#2fa66a; }
+.batch-status-warn i { background:#e09b2d; }
+.batch-status-info i { background:#3366d6; }
+.batch-table .link-button { padding:4px 0;border:0;background:none;color:#2f62d9;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer; }
+.batch-table .link-button:hover { text-decoration:underline; }
+.batch-table .batch-empty-row td { padding:0;border-bottom:0; }
+.batch-table .batch-empty-row:hover { background:transparent; }
+.batch-table tbody[aria-busy="true"] { opacity:.55; }
+.batch-results-panel .batch-results-list { max-height:none;overflow:visible; }
+.batch-results-footer { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 22px 20px; }
+.batch-results-summary { color:#8a94a6;font-size:13px; }
+.number-pager { display:flex;align-items:center;gap:6px;padding:0;border:0; }
+.number-pager button { min-width:34px;height:34px;padding:0 8px;border:1px solid #e1e7ef;border-radius:8px;background:#fff;color:#475467;font-size:13px;cursor:pointer; }
+.number-pager button.active { border-color:#2f62d9;background:#2f62d9;color:#fff;font-weight:700; }
+.number-pager button:disabled { opacity:.4;cursor:not-allowed; }
+.number-pager .pager-gap { padding:0 4px;color:#98a2b3; }
+@media(max-width:1180px) { .batch-quick-filters { grid-template-columns:repeat(3,minmax(0,1fr)); } .batch-quick-filters input { grid-column:1 / -1; } }
+@media(max-width:700px) { .batch-results-panel .batch-results-head { flex-wrap:wrap;gap:12px; } .batch-results-footer { flex-direction:column;align-items:flex-start; } }
+
+/* Batch record cards: restate the compact risk count style from the design reference. */
+.batch-history-panel .job-top strong { font-size:15px; }
+.batch-history-panel .job-meta { font-size:12px; }

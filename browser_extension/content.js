@@ -52,11 +52,27 @@
             : `<p>${part.complete ? (title === '经营异常' ? '未发现尚未移出的经营异常记录' : '未发现相关记录') : '暂无已确认记录，不能据此认定无风险'}</p>`}</section>`;
       }).join('')}</div>`;
   };
+  const personLine = (name, id, phone) => `${escapeHtml(name || '—')}<small>${escapeHtml(id || '证件未提供')} · ${escapeHtml(phone || '电话未提供')}</small>`;
+  const relatedCardHtml = (r) => `<article class="card-audit-rel-card ${r.is_current ? 'current' : ''}"><div class="card-audit-rel-top"><strong>${escapeHtml(r.application_no)}</strong>${r.is_current ? '<span class="tag">当前申请单</span>' : `<span class="st">${escapeHtml(r.application_status || '')}</span>`}</div><div class="card-audit-rel-co">${escapeHtml(r.company_name)}<small>${escapeHtml(r.unified_social_credit_code)} · ${escapeHtml(r.company_address)}</small></div><dl><dt>经办人</dt><dd>${personLine(r.agent_name, r.agent_id, r.agent_phone)}</dd><dt>法人</dt><dd>${personLine(r.legal_person_name, r.legal_person_id, r.legal_person_phone)}</dd><dt>操作员</dt><dd>${(r.operators || []).map(o => `<div>${personLine(o.name, o.person_id, o.phone)}</div>`).join('') || '—'}</dd></dl></article>`;
+  const relatedStore = new Map();
+  let relatedSequence = 0;
+  const countUnit = (e) => e.company_count !== undefined ? ['关联企业', '家']
+    : e.phone_count !== undefined ? ['关联号码', '个']
+    : e.legal_person_count !== undefined ? ['关联法人', '人'] : ['关联人员', '人'];
+  const renderRelatedApplications = (trace) => {
+    const rows = trace.related_applications;
+    const [label, unit] = countUnit(trace);
+    const facts = Number.isFinite(trace.count) ? `<div class="card-audit-facts"><div><small>${label}</small><strong>${trace.incomplete ? '至少 ' : ''}${escapeHtml(trace.count)}<small>${unit}</small></strong></div>${trace.threshold !== undefined ? `<div><small>触发阈值</small><strong>≥ ${escapeHtml(trace.threshold)}<small>${unit}</small></strong></div>` : ''}</div>${trace.thresholds ? `<p class="card-audit-thr">低风险 ≥ ${escapeHtml(trace.thresholds.low)} · 中风险 ≥ ${escapeHtml(trace.thresholds.medium)} · 高风险 ≥ ${escapeHtml(trace.thresholds.high)} · 计数含本申请单</p>` : ''}${trace.incomplete ? '<p class="card-audit-incomplete">待核验：部分计数字段缺失，以上为已确认的最低数量。</p>' : ''}` : '';
+    const key = `rel-${++relatedSequence}`;
+    relatedStore.set(key, {rows, shown: 5});
+    const more = rows.length > 5 ? `<button type="button" class="card-audit-more" data-card-audit-more="${key}">继续显示关联记录（5 / ${rows.length}）</button>` : '';
+    return `<section class="card-audit-related">${facts}<div class="card-audit-rel-list" id="${key}">${rows.slice(0, 5).map(relatedCardHtml).join('') || '<p>当前主体内部角色关联，无其他申请单</p>'}</div>${more}</section>`;
+  };
   const renderTrace = (trace) => {
     if (!trace) return '';
     if (trace.evidence_type === 'enterprise_risk') return renderEnterprise(trace);
     if (trace.blacklist_matches) return `<details class="card-audit-trace"><summary>命中名单 ${trace.blacklist_matches.length} 条</summary>${trace.blacklist_matches.map(r => `<p><b>${escapeHtml(r.subject)}</b> · ${escapeHtml(r.reason || '未填写原因')}</p>`).join('')}</details>`;
-    if (trace.related_applications) return `<details class="card-audit-trace"><summary>关联业务记录 ${trace.related_count} 张 · 去重计数 ${trace.count} · 不含本申请单</summary><div class="card-audit-trace-list">${trace.related_applications.map(r => `<article><strong>${escapeHtml(r.application_no)} · ${escapeHtml(r.company_name)}</strong><small>${escapeHtml(r.unified_social_credit_code)} · ${escapeHtml(r.application_status)}</small><p>${escapeHtml(r.company_address)}</p><p>经办人：${escapeHtml(r.agent_name)} ${escapeHtml(r.agent_id)} ${escapeHtml(r.agent_phone)}</p><p>法人：${escapeHtml(r.legal_person_name)} ${escapeHtml(r.legal_person_id)} ${escapeHtml(r.legal_person_phone)}</p><p>操作员：${(r.operators || []).map(o => `${escapeHtml(o.name)} ${escapeHtml(o.person_id)} ${escapeHtml(o.phone)}`).join('；')}</p></article>`).join('')}</div></details>`;
+    if (trace.related_applications) return renderRelatedApplications(trace);
     if (!Array.isArray(trace.related_subjects)) return '';
     const related = trace.related_subjects;
     const phone = trace?.trigger?.phone || "";
@@ -96,7 +112,7 @@
         <button type="button" data-card-audit-type="CHANGE" aria-pressed="false">变更业务</button>
       </div>
       <div class="card-audit-messages" role="log" aria-live="polite">
-        <article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回未通过、未核验或异常规则。</div></article>
+        <article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回命中、未核验或异常规则。</div></article>
       </div>
       <form class="card-audit-form">
         <label for="card-audit-application-no">申请单编号</label>
@@ -134,7 +150,7 @@
 
   function showWorkspace() {
     panel.classList.remove("needs-auth");
-    messages.innerHTML = '<article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回未通过、未核验或异常规则。</div></article>';
+    messages.innerHTML = '<article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回命中、未核验或异常规则。</div></article>';
     loginFeedback.textContent = "";
     serviceStatus.classList.remove("offline");
     serviceStatus.classList.add("online");
@@ -259,20 +275,54 @@
     return item;
   }
 
+  function ruleFactText(item) {
+    const evidence = item.evidence || [];
+    const counted = evidence.find((e) => Number.isFinite(e.count) && e.related_applications);
+    if (counted) {
+      const [label, unit] = countUnit(counted);
+      return `${label} <b>${counted.incomplete ? '至少 ' : ''}${escapeHtml(counted.count)}</b> ${unit}${counted.threshold !== undefined ? ` · 阈值 ≥ ${escapeHtml(counted.threshold)}` : ''}`;
+    }
+    const blacklist = evidence.find((e) => e.blacklist_matches);
+    if (blacklist) return `命中名单 <b>${blacklist.blacklist_matches.length}</b> 条`;
+    const enterprise = evidence.find((e) => e.evidence_type === 'enterprise_risk');
+    if (enterprise) {
+      const total = (part) => ((part || {}).records || []).length;
+      return `经营异常 <b>${total(enterprise.abnormal)}</b> · 失信 <b>${total(enterprise.dishonest)}</b> · 被执行 <b>${total(enterprise.enforcement)}</b>`;
+    }
+    return escapeHtml(item.summary || '');
+  }
+
+  function ruleRowHtml(item) {
+    const hit = item.status === 'HIT';
+    const label = hit ? riskText(item.risk_level).replace('提醒', '') : statusText(item.status);
+    const labelClass = hit ? `risk-${escapeHtml(item.risk_level)}` : `status-${escapeHtml(item.status)}`;
+    const structured = (item.evidence || []).some((e) => e.related_applications || e.blacklist_matches || e.evidence_type === 'enterprise_risk');
+    return `<details class="card-audit-rule-detail" data-rule-id="${escapeHtml(item.rule_id)}"><summary><span class="card-audit-r1"><b class="card-audit-rid">${escapeHtml(item.rule_id)}</b><span class="card-audit-rname">${escapeHtml(item.subject_role ? `${item.rule_name}（${item.subject_role}）` : item.rule_name)}</span><em class="${labelClass}">${escapeHtml(label)}</em></span><span class="card-audit-r2"><span class="card-audit-fact">${ruleFactText(item)}</span><span class="card-audit-detail-toggle"><span class="when-closed">查看关联详情</span><span class="when-open">收起</span><i aria-hidden="true"></i></span></span></summary><div class="card-audit-rule-body">${structured ? '' : `<p>${escapeHtml(item.summary)}</p>`}${(item.evidence || []).map(renderTrace).join("")}</div></details>`;
+  }
+
   function stageHtml(stage) {
-    const stageRules = stage.rule_results || [];
-    const attentionRules = stageRules.filter(isAttentionStatus);
-    const rules = attentionRules.length
-      ? `<div class="card-audit-rule-list">${attentionRules.map((item) => `
-          <details class="card-audit-rule-detail" data-rule-id="${escapeHtml(item.rule_id)}"><summary><span class="card-audit-rule-heading"><b>${escapeHtml(item.rule_id)} · ${escapeHtml(item.subject_role ? `${item.rule_name}（${item.subject_role}）` : item.rule_name)}</b><em class="status-${escapeHtml(item.status)}">${escapeHtml(statusText(item.status))}</em></span><span class="card-audit-detail-toggle"><span class="when-closed">详情</span><span class="when-open">收起</span><i aria-hidden="true"></i></span></summary><div class="card-audit-rule-body"><p>${escapeHtml(item.summary)}</p>${(item.evidence || []).map(renderTrace).join("")}</div></details>`).join("")}</div>`
-      : `<div class="card-audit-stage-pass">${stage.applicable === false ? escapeHtml(stage.applicability_reason || "本阶段不适用。") : stageRules.length ? `本阶段 ${stageRules.length} 项规则均已通过。` : "本阶段暂无适用规则。"}</div>`;
-    return `
-      <section class="card-audit-stage">
-        <div class="card-audit-stage-head"><b>${escapeHtml(stage.stage_name)}</b><em class="risk-${stage.applicable === false ? "UNKNOWN" : escapeHtml(stage.risk_level)}">${escapeHtml(stage.applicable === false ? "不适用" : riskText(stage.risk_level))}</em></div>
-        <p class="card-audit-stage-opinion">${escapeHtml(stage.opinion)}</p>
-        ${(stage.operator_results || []).map(o => `<div class="card-audit-stage-pass"><strong>操作员${o.sequence} · ${escapeHtml(o.name)} · ${riskText(o.risk_level)}</strong><p>${escapeHtml(o.opinion)}</p></div>`).join('')}
-        ${rules}
-      </section>`;
+    if (stage.applicable === false) return '';
+    const attention = (stage.rule_results || []).filter(isAttentionStatus);
+    if (!attention.length) return '';
+    const hits = attention.filter((item) => item.status === 'HIT').length;
+    let content;
+    if (stage.operator_results?.length) {
+      const scoped = new Set(stage.operator_results.map((o) => `operator:${o.sequence}`));
+      content = stage.operator_results.map((o) => {
+        const rows = (o.rule_results || []).filter(isAttentionStatus);
+        return rows.length ? `<div class="card-audit-subject">操作员${escapeHtml(o.sequence)} · ${escapeHtml(o.name || '姓名未提供')}<small>${escapeHtml(o.person_id || '证件未提供')}</small></div>${rows.map(ruleRowHtml).join('')}` : '';
+      }).join('') + attention.filter((item) => !scoped.has(item.subject_ref)).map(ruleRowHtml).join('');
+    } else content = attention.map(ruleRowHtml).join('');
+    return `<section class="card-audit-stage"><h4 class="card-audit-stage-title">${escapeHtml(stage.stage_name)}${hits ? `<em>命中 ${hits} 项</em>` : '<em class="pending">待核验</em>'}</h4>${content}</section>`;
+  }
+
+  function summaryBlockHtml(summary) {
+    if (!summary?.risk_summary) return '';
+    const by = String(summary.generated_by || 'rules');
+    const llm = by.startsWith('llm:');
+    const note = by === 'rules:model_fallback' ? '模型调用失败，已改用规则生成' : by === 'rules:model_url_missing' ? '未配置模型，使用规则生成' : '';
+    const tip = [llm ? `模型生成 · ${by.slice(4)}` : '规则生成', note].filter(Boolean).join(' · ');
+    return `<div class="card-audit-ai-bar ${llm ? 'llm' : 'rules'}" title="${escapeHtml(tip)}"><em>${llm ? 'AI 摘要' : '审核摘要'}</em><span>${escapeHtml(summary.risk_summary)}</span></div>`;
   }
 
   function resultHtml(result) {
@@ -283,12 +333,18 @@
       rule_results: result.rule_results || [],
     }];
     const attentionCount = (result.rule_results || []).filter(isAttentionStatus).length;
+    const body = stages.map(stageHtml).join("");
+    const clear = !body ? (result.risk_level === "UNKNOWN"
+      ? '<div class="card-audit-pending-note"><b>待核验</b>存在尚未完成的核验项，未命中不等于无风险，请补充资料后重新审核。</div>'
+      : '<div class="card-audit-stage-pass">已执行的审核规则未命中任何风险</div>') : '';
     return `
       <div class="card-audit-result-head"><div><b>${escapeHtml(result.company_name || "企业名称未保存")}</b><span>${escapeHtml(result.application_no)} · ${businessTypeText(result.business_type)}</span></div><em class="risk-${escapeHtml(result.risk_level)}">${escapeHtml(riskText(result.risk_level))}</em></div>
-      <p class="card-audit-summary">${escapeHtml(result.summary?.risk_summary || "审核已完成")}</p>
+      ${summaryBlockHtml(result.summary) || '<p class="card-audit-summary">审核已完成</p>'}
       <strong class="card-audit-caption">分阶段审核意见 · 需关注规则 ${attentionCount} 项</strong>
-      <div class="card-audit-stage-list">${stages.map(stageHtml).join("")}</div>`;
+      <div class="card-audit-stage-list">${body}${clear}</div>`;
   }
+
+  const pendingHtml = () => '<div class="card-audit-progress"><div class="card-audit-progress-head"><i class="card-audit-loading"></i>正在审核，请稍候…</div><ol><li>读取申请单信息</li><li>经办人审核</li><li>公司审核</li><li>操作员审核</li><li>AI 摘要</li></ol></div>';
 
   function callExtension(message) {
     return new Promise((resolve, reject) => {
@@ -308,6 +364,17 @@
     });
   }
 
+  messages.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-card-audit-more]");
+    if (!button) return;
+    const info = relatedStore.get(button.dataset.cardAuditMore);
+    if (!info) return;
+    const end = Math.min(info.rows.length, info.shown + 25);
+    messages.querySelector(`#${button.dataset.cardAuditMore}`).insertAdjacentHTML("beforeend", info.rows.slice(info.shown, end).map(relatedCardHtml).join(""));
+    info.shown = end;
+    if (end >= info.rows.length) button.remove();
+    else button.textContent = `继续显示关联记录（${end} / ${info.rows.length}）`;
+  });
   launcher.addEventListener("click", () => setOpen(!panel.classList.contains("open")));
   closeButton.addEventListener("click", () => setOpen(false));
   loginForm.addEventListener("submit", async (event) => {
@@ -354,10 +421,10 @@
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const applicationNo = input.value.trim();
+    const applicationNo = input.value.replace(/\s+/g, "");
     if (!applicationNo) return;
     appendMessage("user", `${businessTypeText(businessType)} · ${escapeHtml(applicationNo)}`);
-    const pending = appendMessage("bot", '<i class="card-audit-loading"></i>正在读取业务数据库并执行规则…', true);
+    const pending = appendMessage("bot", pendingHtml(), true);
     input.value = "";
     input.disabled = true;
     sendButton.disabled = true;
