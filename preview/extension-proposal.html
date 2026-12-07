@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>悬浮窗插件 · 优化方案预览</title>
+<style>
+/* ===== 模拟电子口岸页面背景（仅预览用） ===== */
+body{margin:0;font-family:"Microsoft YaHei UI","PingFang SC",Arial,sans-serif;background:#eef1f5;color:#333;height:100vh;overflow:hidden}
+.fake-top{height:58px;background:#1d5fa8;color:#fff;display:flex;align-items:center;padding:0 24px;font-size:18px;font-weight:700}
+.fake-nav{height:42px;background:#fff;border-bottom:1px solid #dde3ea;display:flex;gap:26px;align-items:center;padding:0 24px;color:#555;font-size:14px}
+.fake-body{padding:22px 24px;display:grid;gap:14px}
+.fake-card{height:120px;background:#fff;border:1px solid #e1e6ed;border-radius:6px;padding:16px;color:#aab3bf}
+.fake-tip{position:fixed;left:24px;bottom:16px;padding:6px 12px;border-radius:8px;background:#102a43;color:#fff;font-size:12px;opacity:.9}
+
+/* ===== 插件（落地时全部加 !important，沿用 card-audit- 前缀） ===== */
+#card-audit-extension-root,#card-audit-extension-root *{box-sizing:border-box}
+#card-audit-extension-root{position:fixed;right:22px;bottom:20px;z-index:2147483647;color:#15263a;font-size:13px;line-height:1.5}
+#card-audit-extension-root button,#card-audit-extension-root input{font:inherit}
+.card-audit-launcher{min-width:128px;height:54px;display:flex;gap:9px;align-items:center;justify-content:center;padding:0 16px 0 9px;border:1px solid rgba(255,255,255,.35);border-radius:999px;color:#fff;background:linear-gradient(145deg,#1764d8,#0b3d86);box-shadow:0 14px 38px rgba(8,48,108,.35);cursor:pointer}
+.card-audit-launcher b{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:#1553a5;background:#fff;font-size:17px}
+.card-audit-panel{position:absolute;right:0;bottom:66px;width:400px;height:min(640px,calc(100vh - 106px));display:grid;grid-template-rows:auto auto minmax(160px,1fr) auto auto;overflow:hidden;border:1px solid #c8d6e6;border-radius:18px;background:#fff;box-shadow:0 24px 72px rgba(8,34,67,.3)}
+.card-audit-header{min-height:64px;display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;color:#fff;background:linear-gradient(120deg,#0b3156,#125a94);cursor:grab}
+.card-audit-avatar{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;color:#155593;background:#fff;font-size:17px;font-weight:900}
+.card-audit-header strong{display:block;font-size:14px}
+.card-audit-header small{display:block;margin-top:2px;color:#bddaf1;font-size:10px}
+.card-audit-header small i{width:7px;height:7px;display:inline-block;margin-right:5px;border-radius:50%;background:#55d495}
+.card-audit-close{width:30px;height:30px;border:0;border-radius:9px;color:#d7e9f8;background:rgba(255,255,255,.09);font-size:20px;cursor:pointer}
+.card-audit-types{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:9px 12px;border-bottom:1px solid #e2e9f1;background:#f7f9fc}
+.card-audit-types button{min-height:34px;border:1px solid #cfdae7;border-radius:9px;color:#5d6c7f;background:#fff;font-size:12px;font-weight:700;cursor:pointer}
+.card-audit-types button.active{border-color:#2c70d6;color:#1757b8;background:#eaf2ff}
+.card-audit-messages{min-height:0;display:flex;flex-direction:column;gap:12px;overflow-y:auto;padding:14px 12px 18px;background:linear-gradient(180deg,#f8fafc,#f4f7fb)}
+.card-audit-message{max-width:92%}
+.card-audit-message.user{align-self:flex-end}
+.card-audit-message.bot{width:100%;max-width:100%;min-width:0}
+.card-audit-message>span{display:block;margin:0 5px 4px;color:#7b8797;font-size:10px}
+.card-audit-message.user>span{text-align:right}
+.card-audit-message>div{padding:11px 12px;border:1px solid #dbe3ed;border-radius:5px 14px 14px 14px;background:#fff;box-shadow:0 4px 14px rgba(29,55,86,.055);font-size:12px;overflow-wrap:anywhere}
+.card-audit-message.user>div{border-color:#1760ca;border-radius:14px 5px 14px 14px;color:#fff;background:#1760ca}
+.card-audit-form{padding:10px 12px 6px;border-top:1px solid #dfe6ef;background:#fff}
+.card-audit-form>div{display:grid;grid-template-columns:1fr 64px;gap:8px}
+.card-audit-form input{min-width:0;min-height:42px;padding:10px 11px;border:1px solid #cbd6e3;border-radius:9px;outline:0}
+.card-audit-form input:focus{border-color:#4f8ce8;box-shadow:0 0 0 3px rgba(23,92,211,.12)}
+.card-audit-form button{border:0;border-radius:9px;color:#fff;background:#175cd3;font-weight:800;cursor:pointer}
+.card-audit-form button:disabled{opacity:.55;cursor:wait}
+.card-audit-note{margin:0;padding:0 12px 9px;color:#8a96a5;font-size:10px;text-align:center}
+.hidden{display:none!important}
+
+/* --- 结果卡片 --- */
+.ca-head{display:flex;justify-content:space-between;gap:8px;padding-bottom:9px;border-bottom:1px solid #e7edf4}
+.ca-head b{display:block;max-width:230px;overflow:hidden;color:#172c46;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.ca-head span{display:block;margin-top:2px;color:#7b8797;font-size:10px}
+.ca-risk{height:fit-content;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap}
+.ca-risk.HIGH{color:#c9362b;background:#fff0ee}.ca-risk.MID{color:#a94b00;background:#fff0df}.ca-risk.LOW{color:#175cd3;background:#eaf2ff}.ca-risk.NONE{color:#166c43;background:#e9f7ef}
+.ca-sum{margin:9px 0 0;color:#46566b;font-size:11.5px;line-height:1.7}
+.ca-ai{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#f3f6fa;color:#52657b;font-size:11px;line-height:1.65}
+.ca-ai em{font-style:normal;color:#98a2b3;margin-right:5px}
+/* 进度（紧凑版） */
+.ca-prog{display:flex;align-items:center;gap:8px;padding:9px 0 2px}
+.ca-prog .bar{flex:1;display:flex;gap:4px}
+.ca-prog .bar i{flex:1;height:5px;border-radius:3px;background:#e3e9f1}
+.ca-prog .bar i.done{background:#2fa66a}.ca-prog .bar i.run{background:#2f62d9}
+.ca-prog small{color:#667085;font-size:11px;white-space:nowrap}
+.ca-spin{width:12px;height:12px;display:inline-block;border:2px solid #b8ccef;border-top-color:#1760ca;border-radius:50%;vertical-align:-2px;margin-right:5px;animation:sp .7s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* 阶段分组：加粗醒目 */
+.ca-grp{margin-top:14px}
+.ca-grp>h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;padding-left:8px;border-left:4px solid #2f62d9;color:#172c46;font-size:14px;font-weight:800;line-height:1.3}
+.ca-grp>h4 em{padding:1px 8px;border-radius:999px;background:#fff0ee;color:#c9362b;font-size:11px;font-style:normal;font-weight:700}
+.ca-subj{margin:8px 0 5px;color:#667085;font-size:11px;font-weight:700}
+.ca-subj small{margin-left:5px;color:#98a2b3;font-weight:400}
+/* 规则：两行式 */
+.ca-rule{margin-bottom:7px;border:1px solid #dce5ef;border-radius:10px;background:#fff;overflow:hidden}
+.ca-rule.open{border-color:#c9d9f6}
+.ca-rule>button{display:block;width:100%;padding:9px 11px;border:0;background:none;text-align:left;cursor:pointer}
+.ca-rule>button:hover{background:#fafcff}
+.ca-r1{display:flex;align-items:center;gap:7px}
+.ca-id{flex:0 0 auto;padding:1px 6px;border-radius:5px;background:#eaf0fb;color:#2f4f8f;font-size:10.5px;font-weight:700}
+.ca-nm{flex:1;min-width:0;color:#172c46;font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ca-r2{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;color:#667085;font-size:11px}
+.ca-r2 b{color:#172c46;font-size:12.5px}
+.ca-tog{color:#175cd3;font-weight:700;white-space:nowrap}
+.ca-tog i{display:inline-block;font-style:normal;margin-left:3px;transition:transform .15s}
+.ca-rule.open .ca-tog i{transform:rotate(90deg)}
+.ca-body{padding:10px;border-top:1px solid #e5ebf3;background:#fbfcfe}
+.ca-facts{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:8px}
+.ca-fact{padding:7px 10px;border:1px solid #e1e8f0;border-radius:8px;background:#fff}
+.ca-fact small{display:block;color:#98a2b3;font-size:10px}
+.ca-fact strong{font-size:16px;color:#172c46}.ca-fact strong small{display:inline;margin-left:2px;font-size:10px;color:#667085;font-weight:400}
+.ca-thr{margin:0 0 8px;color:#98a2b3;font-size:10.5px;line-height:1.6}
+/* 关联申请单：卡片替代表格 */
+.ca-rel{display:grid;gap:7px}
+.ca-card{padding:9px 10px;border:1px solid #e1e8f0;border-radius:9px;background:#fff}
+.ca-card.cur{border-color:#b9d1f5;background:#f1f6ff}
+.ca-card .t{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.ca-card .t strong{color:#263d59;font-size:11.5px}
+.ca-card .tag{padding:0 6px;border-radius:5px;background:#2f62d9;color:#fff;font-size:10px}
+.ca-card .st{color:#98a2b3;font-size:10px}
+.ca-card .co{margin-top:4px;color:#172c46;font-size:12px;font-weight:600}
+.ca-card .co small{display:block;margin-top:1px;color:#98a2b3;font-size:10px;font-weight:400}
+.ca-card dl{display:grid;grid-template-columns:48px 1fr;gap:3px 6px;margin:7px 0 0;padding-top:7px;border-top:1px dashed #e5ebf3;font-size:11px}
+.ca-card dt{color:#98a2b3}.ca-card dd{margin:0;color:#314158;overflow-wrap:anywhere}
+.ca-card dd small{color:#98a2b3;margin-left:4px}
+.ca-more{width:100%;margin-top:8px;padding:8px;border:1px solid #d9e0ea;border-radius:8px;background:#fff;color:#344054;font-size:11.5px;cursor:pointer}
+/* 通用表格（黑名单 / 企业风险）横向滚动 */
+.ca-tw{max-width:100%;max-height:260px;overflow:auto;border:1px solid #dce5ef;border-radius:7px;background:#fff}
+.ca-tw table{width:100%;border-collapse:separate;border-spacing:0;font-size:11px}
+.ca-tw th{position:sticky;top:0;padding:7px 9px;background:#edf3fa;color:#465c73;font-weight:600;text-align:left;white-space:nowrap}
+.ca-tw td{padding:7px 9px;border-top:1px solid #e5ebf3;vertical-align:top;line-height:1.6;color:#263d59;min-width:96px}
+.ca-ent h5{display:flex;justify-content:space-between;margin:10px 0 5px;font-size:11.5px;color:#1d3653}
+.ca-ent h5 span{color:#c9362b;font-weight:700}
+.ca-ent h5 span.ok{color:#166c43}
+.ca-clear{margin-top:12px;padding:12px;border-radius:9px;background:#e9f7ef;color:#166c43;font-size:12px;text-align:center}
+.ca-pend{margin-top:10px;padding:8px 10px;border-radius:9px;background:#fff6e7;color:#9c641e;font-size:11px;line-height:1.7}
+.ca-pend b{margin-right:5px}
+</style>
+</head>
+<body>
+<div class="fake-top">中国电子口岸 · 制卡业务（模拟页面）</div>
+<div class="fake-nav"><span>首页</span><span>卡介质申请</span><span>申请单查询</span><span>业务办理</span></div>
+<div class="fake-body"><div class="fake-card">页面内容区域</div><div class="fake-card">页面内容区域</div></div>
+<div class="fake-tip">悬浮窗优化方案预览 · 模拟数据，未改动项目文件 · 可试：XB20261204018 / 021 / 030 / 112 / 003</div>
+
+<section id="card-audit-extension-root">
+  <aside class="card-audit-panel" id="panel">
+    <header class="card-audit-header" title="按住此处可拖动审核助手">
+      <span class="card-audit-avatar">审</span>
+      <div><strong>制卡审核助手</strong><small><i></i>审核服务已连接</small></div>
+      <button class="card-audit-close" type="button" id="closeBtn" aria-label="关闭">×</button>
+    </header>
+    <div class="card-audit-types" id="types">
+      <button class="active" data-t="新办">新办业务</button><button data-t="注销">注销业务</button><button data-t="补办">补办业务</button><button data-t="变更">变更业务</button>
+    </div>
+    <div class="card-audit-messages" id="msgs">
+      <article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我只返回命中的规则，点开可查看关联申请单。</div></article>
+    </div>
+    <form class="card-audit-form" id="form">
+      <div><input id="no" autocomplete="off" placeholder="请输入新办申请单编号" required /><button type="submit" id="send">发送</button></div>
+    </form>
+    <p class="card-audit-note">本扩展不读取当前页面数据；审核建议须由人工确认。</p>
+  </aside>
+  <button class="card-audit-launcher hidden" id="launcher" type="button"><b>审</b><span>审核助手</span></button>
+</section>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LV={HIGH:'高风险',MID:'中风险',LOW:'低风险提醒',NONE:'无明显风险'};
+const NAMES=['湖北苏高鑫农业发展有限公司','当阳市绿鑫柑桔专业合作社','秭归卓橙贸易服务有限公司','宜昌澜海商贸有限公司','荆州启衡电子科技有限公司','襄阳恒屿物流有限公司','十堰辰野医疗器械有限公司','孝感盛拓网络科技有限公司','黄冈锦川新材料有限公司','咸宁同晟教育咨询有限公司'];
+const STS=['已处理','制卡中','已提交','已处理'];
+function rel(n,cur){
+  const rows=[{no:cur.no,st:cur.st,time:'2026-11-28 10:20',co:cur.name,usc:'91420500MA7K3X2Q4R',addr:'宜昌市西陵区东山大道88号',agent:['王建国','420502********1234','138****5208'],legal:['陈海涛','420102********0517','139****7731'],ops:[['张敏','420502********2216','136****0021']],cur:true}];
+  for(let i=1;i<n;i++)rows.push({no:'XB202611'+String(10+i).padStart(2,'0')+String(100+i*7),st:STS[i%4],time:`2026-11-${String(10+i%18).padStart(2,'0')} ${String(9+i%8).padStart(2,'0')}:${String(10+i*3%50).padStart(2,'0')}`,co:NAMES[(i+3)%NAMES.length],usc:'91420'+String(500000+i*113)+'MA7'+String(1000+i*37),addr:['宜昌市','荆州市','襄阳市','十堰市'][i%4]+'高新区创业路'+(10+i)+'号',agent:i%2?['王建国','420502********1234','138****5208']:['李明','420502********7788','135****9013'],legal:['赵国强','420102********0517','139****7731'],ops:i%3?[['张敏','420502********2216','136****0021']]:[['孙悦','420502********3301','137****6602'],['周婷','420502********9908','137****1190']],cur:false});
+  return rows;
+}
+const cnt=(id,name,lv,stage,count,o)=>({id,name,lv,kind:'count',stage,count,thr:o.thr,label:o.label,unit:o.unit,...o});
+const DATA={
+ 'XB20261204018':{no:'XB20261204018',name:NAMES[0],lv:'HIGH',st:'已处理',rules:[
+   cnt('N-A03','经办人·一人多企','HIGH','AGENT',11,{label:'关联企业',unit:'家',thr:10}),
+   cnt('N-A01','经办人·一人多号','MID','AGENT',5,{label:'关联号码',unit:'个',thr:5}),
+   cnt('N-O01','操作员·一人多企','MID','OPERATOR',6,{label:'关联企业',unit:'家',thr:5,subject:'操作员1 · 张敏',sid:'420502********2216'})]},
+ 'XB20261204021':{no:'XB20261204021',name:NAMES[1],lv:'HIGH',st:'已处理',rules:[
+   {id:'B-C02',name:'企业·黑名单公司',lv:'HIGH',kind:'blacklist',stage:'COMPANY',matches:[{subject:'当阳市绿鑫柑桔专业合作社',identifier:'92420582MA4XXXXXX1',reason:'因虚假申报被列入重点监管企业名单'}]}]},
+ 'XB20261204030':{no:'XB20261204030',name:NAMES[3],lv:'MID',st:'制卡中',rules:[
+   cnt('N-C02','企业·同址多企（企业地址）','MID','COMPANY',5,{label:'同址企业',unit:'家',thr:5}),
+   {id:'N-C08',name:'企业登记与经营司法风险',lv:'MID',kind:'enterprise',stage:'COMPANY',ent:{abn:[{r:'未按规定公示年度报告',d:'2026-05-12',o:'宜昌市市场监督管理局'}],enf:[{a:'(2026)鄂0502执1288号',d:'2026-08-03',g:'宜昌市西陵区人民法院',b:'126,400'}]}}]},
+ 'XB20261203112':{no:'XB20261203112',name:NAMES[4],lv:'NONE',st:'已处理',rules:[]},
+ 'XB20261203003':{no:'XB20261203003',name:NAMES[6],lv:'NONE',st:'已处理',rules:[],pending:'企业外部核验（本次未执行，请重新审核并启用企业核验）'},
+};
+const STAGES=[['AGENT','经办人审核'],['COMPANY','公司审核'],['OPERATOR','操作员审核']];
+const STEPS=['读取申请单信息','经办人审核','公司审核','操作员审核','AI 摘要'];
+const person=a=>`${esc(a[0])}<small>${esc(a[1])} · ${esc(a[2])}</small>`;
+function card(r){return `<div class="ca-card ${r.cur?'cur':''}"><div class="t"><strong>${r.no}</strong>${r.cur?'<span class="tag">当前申请单</span>':`<span class="st">${r.st}</span>`}</div><div class="co">${esc(r.co)}<small>${r.usc} · ${esc(r.addr)}</small></div><dl><dt>经办人</dt><dd>${person(r.agent)}</dd><dt>法人</dt><dd>${person(r.legal)}</dd><dt>操作员</dt><dd>${r.ops.map(o=>`<div>${person(o)}</div>`).join('')}</dd></dl></div>`}
+const open=new Set();
+function body(r,key,shown){
+  if(r.kind==='count'){
+    const lvl={HIGH:'高风险',MID:'中风险',LOW:'低风险'}[r.lv];
+    const n=Math.min(r.rows.length,shown||5);
+    return `<div class="ca-facts"><div class="ca-fact"><small>${r.label}</small><strong>${r.count}<small>${r.unit}</small></strong></div><div class="ca-fact"><small>触发阈值</small><strong>≥ ${r.thr}<small>${r.unit}</small></strong></div></div><p class="ca-thr">低风险 ≥ 3 · 中风险 ≥ 5 · 高风险 ≥ 10（当前为${lvl}）· 计数含本申请单</p><div class="ca-rel">${r.rows.slice(0,n).map(card).join('')}</div>${r.rows.length>n?`<button class="ca-more" data-more="${key}">继续显示关联记录（${n} / ${r.rows.length}）</button>`:''}`}
+  if(r.kind==='blacklist')return `<div class="ca-tw"><table><thead><tr><th>名单主体</th><th>识别号</th><th>纳入原因</th></tr></thead><tbody>${r.matches.map(m=>`<tr><td>${esc(m.subject)}</td><td>${esc(m.identifier)}</td><td>${esc(m.reason)}</td></tr>`).join('')}</tbody></table></div>`;
+  const E=r.ent;
+  return `<div class="ca-ent"><p class="ca-thr">企查查核验时间：2026-12-04 13:47 · 本次审核证据</p>
+  <h5>经营异常<span>发现风险 · ${E.abn.length} 条</span></h5><div class="ca-tw"><table><thead><tr><th>列入原因</th><th>列入日期</th><th>作出决定机关</th></tr></thead><tbody>${E.abn.map(x=>`<tr><td>${esc(x.r)}</td><td>${x.d}</td><td>${esc(x.o)}</td></tr>`).join('')}</tbody></table></div>
+  <h5>失信核查<span class="ok">未发现相关记录</span></h5>
+  <h5>被执行人核查<span>发现风险 · ${E.enf.length} 条</span></h5><div class="ca-tw"><table><thead><tr><th>案号</th><th>立案时间</th><th>执行法院</th><th>执行标的（元）</th></tr></thead><tbody>${E.enf.map(x=>`<tr><td>${esc(x.a)}</td><td>${x.d}</td><td>${esc(x.g)}</td><td>${x.b}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+function fact(r){
+  if(r.kind==='count')return `${r.label} <b>${r.count}</b> ${r.unit} · 阈值 ≥ ${r.thr}`;
+  if(r.kind==='blacklist')return `命中名单 <b>${r.matches.length}</b> 条`;
+  return `经营异常 <b>${r.ent.abn.length}</b> · 被执行 <b>${r.ent.enf.length}</b>`;
+}
+function ruleHtml(r,key){
+  const o=open.has(key);
+  return `<div class="ca-rule ${o?'open':''}"><button type="button" data-toggle="${key}" aria-expanded="${o}"><div class="ca-r1"><span class="ca-id">${r.id}</span><span class="ca-nm" title="${esc(r.name)}">${r.name}</span><span class="ca-risk ${r.lv}">${LV[r.lv].replace('提醒','')}</span></div><div class="ca-r2"><span>${fact(r)}</span><span class="ca-tog">${o?'收起':'查看关联详情'}<i>›</i></span></div></button>${o?`<div class="ca-body">${body(r,key,r.shown)}</div>`:''}</div>`;
+}
+function rulesHtml(d){
+  if(!d.rules.length)return `<div class="ca-clear">已执行的审核规则未命中任何风险</div>${d.pending?`<div class="ca-pend"><b>待核验</b>${d.pending}。以上“未命中”不能等同于“无风险”。</div>`:''}`;
+  return STAGES.map(([k,nm])=>{
+    const rs=d.rules.filter(r=>r.stage===k);if(!rs.length)return '';
+    let inner='',last=null;
+    rs.forEach(r=>{if(r.subject&&r.subject!==last){inner+=`<div class="ca-subj">${r.subject}<small>${r.sid}</small></div>`;last=r.subject}
+      inner+=ruleHtml(r,d.no+'-'+r.id)});
+    return `<div class="ca-grp"><h4>${nm}<em>命中 ${rs.length} 项</em></h4>${inner}</div>`}).join('')+(d.pending?`<div class="ca-pend"><b>待核验</b>${d.pending}</div>`:'');
+}
+function progress(n){
+  const label=n>=5?'':`<small><span class="ca-spin"></span>${STEPS[n]}（${n+1}/5）</small>`;
+  return `<div class="ca-prog"><div class="bar">${STEPS.map((_,i)=>`<i class="${i<n?'done':i===n?'run':''}"></i>`).join('')}</div>${label}</div>`;
+}
+function resultHtml(d,n,ai){
+  const sum=d.rules.length?`共命中 ${d.rules.length} 项规则，请展开下方规则核对关联申请单。`:'已执行的审核规则未发现明显风险。';
+  const done=n>=5;
+  return `<div class="ca-head"><div><b>${esc(d.name)}</b><span>${d.no} · 新办业务</span></div>${n>=4||done?`<span class="ca-risk ${d.lv}">${LV[d.lv]}</span>`:''}</div>${done?'':progress(n)}${n>=4?`<p class="ca-sum">${sum}</p>`:''}${n>=4?rulesHtml(d):''}${ai?`<div class="ca-ai"><em>AI 摘要</em>${ai}</div>`:''}`;
+}
+let type='新办',curMsg=null,curData=null,state=5,aiText='';
+function render(){if(!curMsg)return;const y=$('#msgs').scrollTop;curMsg.querySelector('div').innerHTML=resultHtml(curData,state,aiText);$('#msgs').scrollTop=y}
+function add(role,html){const a=document.createElement('article');a.className='card-audit-message '+role;a.innerHTML=`<span>${role==='user'?'您':'审核助手'}</span><div>${html}</div>`;$('#msgs').append(a);$('#msgs').scrollTop=$('#msgs').scrollHeight;return a}
+$('#types').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;type=b.dataset.t;document.querySelectorAll('#types button').forEach(x=>x.classList.toggle('active',x===b));$('#no').placeholder=`请输入${type}申请单编号`;$('#no').focus()});
+$('#form').addEventListener('submit',e=>{
+  e.preventDefault();const v=$('#no').value.replace(/\s+/g,'');if(!v)return;
+  let src=DATA[v];if(!src){src={...DATA['XB20261204018'],no:v}}
+  const d={...src,rules:src.rules.map(r=>({...r,rows:r.kind==='count'?rel(r.count,{no:src.no,st:src.st,name:src.name}):null,shown:0}))};
+  add('user',`${type} · ${esc(v)}`);
+  curData=d;curMsg=add('bot','');open.clear();state=0;aiText='';render();
+  $('#no').value='';$('#no').disabled=true;$('#send').disabled=true;$('#send').textContent='审核中';
+  const AI=d.rules.length?'命中规则的关联申请单存在多家企业共用同一经办人或地址的情况，建议逐条核对关联申请单的经办授权材料。':'';
+  const steps=[1,2,3,4,5];let i=0;
+  (function next(){setTimeout(()=>{state=steps[i++];if(state===5)aiText=AI;render();$('#msgs').scrollTop=$('#msgs').scrollHeight;
+    if(i<steps.length)next();else{$('#no').disabled=false;$('#send').disabled=false;$('#send').textContent='发送';$('#no').focus()}},i===0?500:700)})();
+});
+$('#msgs').addEventListener('click',e=>{
+  const t=e.target.closest('[data-toggle]'),m=e.target.closest('[data-more]');
+  if(t){const k=t.dataset.toggle;open.has(k)?open.delete(k):open.add(k);render()}
+  if(m){const r=curData.rules.find(x=>curData.no+'-'+x.id===m.dataset.more);r.shown=(r.shown||5)+25;render()}});
+$('#closeBtn').addEventListener('click',()=>{$('#panel').classList.add('hidden');$('#launcher').classList.remove('hidden')});
+$('#launcher').addEventListener('click',()=>{$('#panel').classList.remove('hidden');$('#launcher').classList.add('hidden')});
+if(location.hash==='#demo'){$('#no').value='XB20261204018';$('#form').dispatchEvent(new Event('submit'))}
+</script>
+</body>
+</html>

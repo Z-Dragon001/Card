@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>实时辅助审核 · 优化方案预览</title>
+<style>
+:root{--blue:#2f62d9;--blue-soft:#eaf2ff;--ink:#1d2939;--sub:#667085;--faint:#98a2b3;--line:#e6ebf2;--page:#f4f6fa;--red:#d64545;--red-bg:#fdeceb;--amber:#b06f22;--amber-bg:#fff3e4;--green:#2f8a5b;--green-bg:#e8f6ee}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;background:var(--page);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer}
+input,select{font:inherit;color:inherit}
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);height:100vh}
+.side{background:linear-gradient(168deg,#0e2d49,#071827);color:#fff;padding:22px 12px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;gap:10px;align-items:center;padding:0 8px 18px}
+.brand b{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#2f62d9}
+.brand small{display:block;opacity:.6;font-size:11px}
+.nav{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:none;color:#c9d6e4}
+.nav.on{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.main{padding:14px 18px;display:flex;flex-direction:column;min-width:0;min-height:0}
+.grid{display:grid;grid-template-columns:290px minmax(0,1fr);gap:10px;flex:1;min-height:0}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+/* left */
+.lhead{display:flex;align-items:center;gap:10px;padding:14px 16px 8px}
+.lhead h2{margin:0;font-size:16px}
+.pill{padding:2px 10px;border-radius:999px;background:var(--green-bg);color:var(--green);font-size:12px;font-weight:700}
+.lsearch{padding:4px 12px 8px}
+.lsearch input{width:100%;height:38px;padding:0 12px;border:1px solid #e1e7ef;border-radius:9px;background:#f6f8fb}
+.chips{display:flex;gap:6px;padding:0 12px 10px;flex-wrap:wrap}
+.chip{padding:5px 11px;border:1px solid #e1e7ef;border-radius:999px;background:#fff;color:var(--sub);font-size:12px}
+.chip.on{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:600}
+.list{flex:1;overflow:auto;padding:0 10px 10px;display:grid;gap:8px;align-content:start}
+.item{text-align:left;padding:12px 14px;border:1px solid #e3e8ef;border-radius:12px;background:#fff}
+.item:hover{border-color:#b7cbef;background:#fbfcff}
+.item.on{border-color:var(--blue);background:#f4f7ff;box-shadow:inset 0 0 0 1px var(--blue)}
+.item .t{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.item .no{color:var(--blue);font-weight:600;font-size:12.5px}
+.item strong{display:block;margin:6px 0 2px;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item small{color:var(--faint);font-size:11px}
+.pager{display:flex;justify-content:center;gap:8px;align-items:center;padding:10px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
+.pager button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:4px 10px}
+/* risk tags */
+.risk{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.risk i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.r-HIGH{background:var(--red-bg);color:var(--red)}
+.r-MID{background:var(--amber-bg);color:var(--amber)}
+.r-LOW{background:var(--green-bg);color:var(--green)}
+.r-NONE{background:#eef2f7;color:#667085}
+/* right */
+.entry{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line);align-items:center}
+.entry select,.entry input{height:42px;padding:0 12px;border:1px solid #e1e7ef;border-radius:9px;background:#f6f8fb}
+.entry input:focus,.lsearch input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(51,102,214,.12);background:#fff}
+.btn{height:42px;padding:0 22px;border:0;border-radius:9px;background:var(--blue);color:#fff;font-weight:600}
+.btn.sec{background:#fff;color:#344054;border:1px solid #d9e0ea}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.hint{grid-column:1/-1;color:var(--faint);font-size:12px;margin-top:-2px}
+kbd{padding:1px 6px;border:1px solid #d9e0ea;border-bottom-width:2px;border-radius:5px;background:#fff;font-size:11px;color:var(--sub)}
+.scroll{flex:1;overflow:auto;padding:16px}
+.heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+.heading .no{color:var(--blue);font-weight:600}
+.heading h2{margin:4px 0 6px;font-size:20px}
+.meta{display:flex;gap:14px;color:var(--sub);font-size:12px;flex-wrap:wrap}
+.meta span+span::before{content:"·";margin-right:14px;color:#c4ccd8}
+/* conclusion */
+.concl{display:grid;grid-template-columns:auto 1fr;gap:18px;padding:16px 18px;border-radius:12px;border:1px solid #f3cfcd;background:linear-gradient(180deg,#fff8f7,#fff);margin-bottom:14px}
+.concl.mid{border-color:#f1dcb8;background:linear-gradient(180deg,#fffaf1,#fff)}
+.concl.low{border-color:#cfe9db;background:linear-gradient(180deg,#f6fcf9,#fff)}
+.big{display:grid;place-items:center;min-width:104px;padding:10px 14px;border-radius:12px;text-align:center}
+.big b{display:block;font-size:20px;margin-bottom:2px}
+.big small{font-size:11px;opacity:.8}
+.concl h3{margin:0 0 8px;font-size:12px;color:var(--sub);font-weight:600}
+.hits{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.hit{display:inline-flex;gap:7px;align-items:center;padding:4px 10px;border-radius:8px;background:#fff;border:1px solid var(--line)}
+.hit b{padding:1px 6px;border-radius:5px;background:#eaf0fb;color:#2f4f8f;font-size:11px}
+.opinion{margin:0;line-height:1.7;color:#475467}
+.ai{margin-top:10px;padding:10px 12px;border-radius:9px;background:#f6f8fb;color:#475467;line-height:1.7;font-size:12.5px}
+.ai em{font-style:normal;color:var(--faint);margin-right:6px}
+/* stages */
+.stage{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
+.stage>summary{display:flex;align-items:center;gap:12px;padding:13px 16px;cursor:pointer;list-style:none}
+.stage>summary::-webkit-details-marker{display:none}
+.stage>summary::before{content:"›";color:var(--faint);transition:transform .15s;font-size:16px}
+.stage[open]>summary::before{transform:rotate(90deg)}
+.stage h4{margin:0;font-size:14px}
+.stage .sum{flex:1;color:var(--sub);font-size:12px}
+.stage .body{padding:0 16px 14px 38px;color:#475467;line-height:1.8}
+.rule{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px dashed var(--line)}
+.rule .st{padding:1px 8px;border-radius:5px;font-size:11px;font-weight:600}
+.st.hit{background:var(--red-bg);color:var(--red)}
+.st.ok{background:#eef2f7;color:#667085}
+.spin{width:14px;height:14px;border:2px solid #cdd9f3;border-top-color:var(--blue);border-radius:50%;animation:s .8s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.wait{color:var(--faint)}
+/* progress */
+.steps{display:flex;gap:8px;margin-bottom:14px}
+.step{flex:1;min-width:0;white-space:nowrap;font-size:12.5px;display:flex;gap:8px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;color:var(--faint)}
+.step.done{color:var(--green);border-color:#cfe9db;background:#f6fcf9}
+.step.run{color:var(--blue);border-color:#c9d9f6;background:#f4f7ff}
+.dot{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:10px;border:2px solid currentColor}
+.step.done .dot{background:var(--green);border-color:var(--green);color:#fff}
+/* decision bar */
+.decide{display:flex;gap:10px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);background:#fbfcfe}
+.decide label{color:var(--sub);font-size:12px;white-space:nowrap}
+.decide select,.decide input{height:38px;padding:0 10px;border:1px solid #e1e7ef;border-radius:9px;background:#fff}
+.decide .cmt{flex:1;min-width:0}
+
+/* hit rules */
+.grp{margin:0 0 14px}
+.grp>h4{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding-left:10px;border-left:4px solid var(--blue);font-size:16px;font-weight:800;color:var(--ink);line-height:1.3}
+.grp>h4 .n{padding:2px 9px;border-radius:999px;background:var(--red-bg);font-size:12px;color:var(--red);font-weight:700}
+.subj{margin:10px 0 6px;font-size:12px;color:var(--sub);font-weight:600}
+.subj small{font-weight:400;color:var(--faint);margin-left:6px}
+.hr{border:1px solid var(--line);border-radius:12px;margin-bottom:8px;overflow:hidden;background:#fff}
+.hr.open{border-color:#c9d9f6;box-shadow:0 2px 10px rgba(51,102,214,.06)}
+.hr-sum{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 14px;cursor:pointer;width:100%;border:0;background:none;text-align:left}
+.hr-sum:hover{background:#fafcff}
+.rid{padding:2px 8px;border-radius:6px;background:#eaf0fb;color:#2f4f8f;font-size:11.5px;font-weight:700}
+.rname{font-weight:600;font-size:13.5px}
+.rfact{color:var(--sub);font-size:12.5px;white-space:nowrap}
+.rfact b{color:var(--ink);font-size:14px}
+.more{color:var(--blue);font-size:12.5px;font-weight:600;white-space:nowrap}
+.more i{display:inline-block;font-style:normal;transition:transform .15s}
+.hr.open .more i{transform:rotate(90deg)}
+.hr-body{border-top:1px solid var(--line);padding:14px;background:#fbfcfe}
+.facts{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.fact{padding:8px 14px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+.fact small{display:block;color:var(--faint);font-size:11px}
+.fact strong{font-size:18px}.fact strong small{display:inline;font-size:11px;color:var(--sub);font-weight:400;margin-left:2px}
+.fact.note{display:flex;align-items:center;color:var(--sub);font-size:12px;background:none;border-style:dashed}
+.thr{margin:0 0 10px;color:var(--faint);font-size:12px}
+.warnbox{margin:0 0 10px;padding:9px 12px;border-radius:9px;background:#fff6e7;color:#9c641e;font-size:12.5px}
+.tw{overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+table.rel{width:100%;border-collapse:collapse;min-width:760px}
+table.rel th{position:sticky;top:0;background:#f4f6fa;color:#667085;font-size:12px;font-weight:600;text-align:left;padding:9px 10px;white-space:nowrap}
+table.rel td{padding:10px;border-top:1px solid #edf0f4;vertical-align:top;font-size:12.5px}
+table.rel td strong{display:block;font-weight:600}
+table.rel td small{display:block;margin-top:2px;color:var(--faint);font-size:11px}
+table.rel tr.cur td{background:#f1f6ff}
+.curtag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:5px;background:var(--blue);color:#fff;font-size:10.5px;font-weight:500}
+.hl{background:#fff1b8;border-radius:3px;padding:0 2px}
+.more-btn{margin-top:10px;padding:8px 14px;border:1px solid #d9e0ea;border-radius:8px;background:#fff;color:#344054;font-size:12.5px}
+.clear{padding:22px;text-align:center;color:var(--sub);border:1px dashed var(--line);border-radius:12px;background:#fbfcfe}
+.pend{margin-top:4px;padding:10px 14px;border-radius:10px;background:#fff6e7;color:#9c641e;font-size:12.5px;line-height:1.7}
+.pend b{margin-right:6px}
+.ent h5{margin:10px 0 6px;font-size:12.5px;display:flex;justify-content:space-between}
+.ent h5 span{color:var(--red);font-weight:600}
+.empty{display:grid;place-items:center;text-align:center;color:var(--sub);flex:1;padding:30px}
+.empty .sym{width:64px;height:64px;border-radius:18px;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;font-size:26px;font-weight:700;margin:0 auto 14px}
+.hidden{display:none!important}
+.tag{position:fixed;right:14px;bottom:12px;padding:6px 12px;border-radius:8px;background:#102a43;color:#fff;font-size:12px;opacity:.9}
+.toast{position:fixed;left:50%;top:22px;transform:translateX(-50%);padding:10px 18px;background:#102a43;color:#fff;border-radius:10px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><b>关</b><div><strong>制卡智审</strong><small>辅助审核工作台</small></div></div>
+    <button class="nav on">实时辅助审核</button><button class="nav">历史批量审核</button><button class="nav">规则清单</button><button class="nav">风险名单</button><button class="nav">业务分析</button><button class="nav">设置</button>
+  </aside>
+  <main class="main">
+    <div class="grid">
+      <!-- 左：记录 -->
+      <section class="panel">
+        <div class="lhead"><h2>实时审核记录</h2><span class="pill" id="cnt">6</span></div>
+        <div class="lsearch"><input id="q" type="search" placeholder="申请单号 / 公司名称" /></div>
+        <div class="chips" id="chips">
+          <button class="chip on" data-f="all">全部</button>
+          <button class="chip" data-f="high">仅看高风险</button>
+          <button class="chip" data-f="todo">待人工复核</button>
+        </div>
+        <div class="list" id="list"></div>
+        <div class="pager"><button>‹</button><span>1 / 5 页 · 128 张</span><button>›</button></div>
+      </section>
+
+      <!-- 右：审核 -->
+      <section class="panel">
+        <form class="entry" id="entry">
+          <select id="biz"><option>新办</option><option>补办</option><option>注销</option><option>变更</option></select>
+          <input id="no" autocomplete="off" placeholder="输入申请单号，回车开始审核" autofocus />
+          <button class="btn" id="go" type="submit">开始审核</button>
+          <div class="hint"><kbd>Enter</kbd> 开始审核 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 保存并审核下一条 · 业务类型会记住上次选择</div>
+        </form>
+
+        <div class="empty" id="empty"><div><div class="sym">审</div><h2 style="margin:0 0 6px;color:var(--ink)">输入申请单号开始审核</h2><p style="margin:0">也可以从左侧选择一条记录查看。</p></div></div>
+
+        <div class="scroll hidden" id="view">
+          <div class="heading">
+            <div><span class="no" id="vNo"></span><h2 id="vCompany"></h2><div class="meta" id="vMeta"></div></div>
+            <button class="btn sec" id="rerun" type="button">重新审核</button>
+          </div>
+          <div class="steps" id="steps"></div>
+          <div id="result"></div>
+        </div>
+
+        <div class="decide hidden" id="decide">
+          <label for="lvl">人工结论</label>
+          <select id="lvl"><option value="">请选择风险等级</option><option>高风险</option><option>中风险</option><option>低风险</option><option>无明显风险</option></select>
+          <input class="cmt" id="cmt" placeholder="填写复核意见（选填）" />
+          <input id="who" style="width:120px" value="海关审核人员" aria-label="复核人" />
+          <button class="btn sec" id="save" type="button">保存</button>
+          <button class="btn" id="saveNext" type="button">保存并审核下一条 ›</button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="tag">优化方案预览 · 模拟数据，未改动项目文件</div>
+
+<script>
+
+const LV={HIGH:'高风险',MID:'中风险',LOW:'低风险',NONE:'无明显风险'};
+const NAMES=['湖北苏高鑫农业发展有限公司','当阳市绿鑫柑桔专业合作社','秭归卓橙贸易服务有限公司','宜昌澜海商贸有限公司','荆州启衡电子科技有限公司','襄阳恒屿物流有限公司','十堰辰野医疗器械有限公司','孝感盛拓网络科技有限公司','黄冈锦川新材料有限公司','咸宁同晟教育咨询有限公司','恩施山川茶业有限公司','随州楚韵食品有限公司','潜江鑫农种养合作社','天门金穗粮油有限公司'];
+const STS=['已处理','制卡中','已提交','已处理'];
+function rel(n,cur,hlKey){ // 生成关联申请单（与后端 related_applications 字段一致）
+  const rows=[{application_no:cur.no,application_status:cur.st,application_time:'2026-11-28 10:20',company_name:cur.name,usc:'91420500MA7K'+'3X2Q4R',addr:'湖北省宜昌市西陵区东山大道88号',agent:['王建国','420502********1234','138****5208'],legal:['陈海涛','420102********0517','139****7731'],ops:[['张敏','420502********2216','136****0021']],is_current:true}];
+  for(let i=1;i<n;i++){const nm=NAMES[(i+3)%NAMES.length];
+    rows.push({application_no:'XB202611'+String(10+i).padStart(2,'0')+String(100+i*7),application_status:STS[i%4],application_time:`2026-11-${String(10+i%18).padStart(2,'0')} ${String(9+i%8).padStart(2,'0')}:${String(10+i*3%50).padStart(2,'0')}`,
+      company_name:nm,usc:'91420'+String(500000+i*113)+'MA7'+String(1000+i*37),addr:'湖北省'+['宜昌市','荆州市','襄阳市','十堰市'][i%4]+'高新区创业路'+(10+i)+'号',
+      agent:i%2?['王建国','420502********1234','138****5208']:['李明','420502********7788','135****9013'],legal:['赵国强','420102********0517','139****7731'],ops:i%3?[['张敏','420502********2216','136****0021']]:[['孙悦','420502********3301','137****6602'],['周婷','420502********9908','137****1190']],is_current:false});}
+  return rows;
+}
+const T={low:3,medium:5,high:10};
+const mk=(id,name,lv,kind,count,over)=>({id,name,lv,kind,count,thr:over?.thr||(lv==='HIGH'?10:lv==='MID'?5:3),unit:over?.unit||'家',label:over?.label||'关联企业',hlKey:over?.hlKey||'agent',note:over?.note||'计数含本申请单',...(over||{})});
+function mkData(i,base){
+  const d={id:i,...base};d.rules=base.rules.map(r=>({...r,rows:r.kind==='count'?rel(r.count,d):null}));return d}
+const DATA=[
+ mkData(1,{no:'XB20261204018',name:NAMES[0],lv:'HIGH',st:'已处理',t:'12-04 13:49',done:false,rules:[
+   mk('N-A03','经办人·一人多企','HIGH','count',11,{stage:'AGENT',label:'关联企业',unit:'家',hlKey:'agent'}),
+   mk('N-A01','经办人·一人多号','MID','count',5,{stage:'AGENT',label:'关联号码',unit:'个',hlKey:'agent',thr:5}),
+   mk('N-O01','操作员·一人多企','MID','count',6,{stage:'OPERATOR',label:'关联企业',unit:'家',hlKey:'op',subject:'操作员1 · 张敏',sid:'420502********2216',thr:5})]}),
+ mkData(2,{no:'XB20261204021',name:NAMES[1],lv:'HIGH',st:'已处理',t:'12-04 13:48',done:false,rules:[
+   {id:'B-C02',name:'企业·黑名单公司',lv:'HIGH',kind:'blacklist',stage:'COMPANY',matches:[{subject:'当阳市绿鑫柑桔专业合作社',identifier:'92420582MA4XXXXXX1',reason:'因虚假申报被列入重点监管企业名单'}]}]}),
+ mkData(3,{no:'XB20261204030',name:NAMES[3],lv:'MID',st:'制卡中',t:'12-04 13:47',done:false,rules:[
+   mk('N-C02','企业·同址多企（企业地址）','MID','count',5,{stage:'COMPANY',label:'同址企业',unit:'家',hlKey:'addr',thr:5}),
+   {id:'N-C08',name:'企业登记与经营司法风险',lv:'MID',kind:'enterprise',stage:'COMPANY',ent:{abn:[{AddReason:'未按规定公示年度报告',AddDate:'2026-05-12',DecisionOffice:'宜昌市市场监督管理局'}],dis:[],enf:[{Anno:'(2026)鄂0502执1288号',Liandate:'2026-08-03',ExecuteGov:'宜昌市西陵区人民法院',Biaodi:'126,400',SuspectedApplicant:'某供应链公司'}]}}]}),
+ mkData(4,{no:'XB20261203112',name:NAMES[4],lv:'NONE',st:'已处理',t:'12-03 17:20',done:true,rules:[]}),
+ mkData(5,{no:'XB20261203087',name:NAMES[5],lv:'LOW',st:'已提交',t:'12-03 16:02',done:true,rules:[
+   mk('N-A02','经办人·一号多人','LOW','count',3,{stage:'AGENT',label:'关联人员',unit:'人',hlKey:'phone',thr:3})]}),
+ mkData(6,{no:'XB20261203003',name:NAMES[6],lv:'NONE',st:'已处理',t:'12-03 09:15',done:true,rules:[],pending:'企业外部核验（本次未执行，请重新审核并启用企业核验）'}),
+];
+const $=s=>document.querySelector(s);
+let filter='all',cur=null,timer=null;
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tag=l=>`<span class="risk r-${l}"><i></i>${LV[l]}</span>`;
+function renderList(){
+  const q=$('#q').value.trim();
+  const rows=DATA.filter(d=>(filter==='all'||(filter==='high'&&d.lv==='HIGH')||(filter==='todo'&&!d.done&&(d.lv==='HIGH'||d.lv==='MID')))&&(!q||d.no.includes(q)||d.name.includes(q)));
+  $('#cnt').textContent=rows.length;
+  $('#list').innerHTML=rows.map(d=>`<button class="item ${cur&&cur.id===d.id?'on':''}" data-id="${d.id}"><div class="t"><span class="no">${d.no}</span>${tag(d.lv)}</div><strong>${d.name}</strong><small>${d.st} · 审核 ${d.t}${d.done?' · 已人工复核':''}</small></button>`).join('')||'<div class="empty" style="padding:30px">暂无匹配记录</div>';
+}
+const person=(a)=>`<strong>${esc(a[0])}</strong><small>${esc(a[1])}</small><small>${esc(a[2])}</small>`;
+const rowHtml=(r,hl)=>`<tr class="${r.is_current?'cur':''}"><td><strong>${r.application_no}${r.is_current?'<span class="curtag">当前申请单</span>':''}</strong><small>${r.application_status}</small><small>${r.application_time}</small></td><td><strong>${r.company_name}</strong><small>${r.usc}</small><small class="${hl==='addr'?'hl':''}">${r.addr}</small></td><td class="${hl==='agent'?'':''}">${person(r.agent)}</td><td>${person(r.legal)}</td><td>${r.ops.map(o=>`<div style="margin-bottom:6px">${person(o)}</div>`).join('')}</td></tr>`;
+function countBody(r,key){
+  const lvlName={HIGH:'高风险',MID:'中风险',LOW:'低风险'}[r.lv];
+  const shown=Math.min(r.rows.length,r.shown||5);
+  return `<div class="facts"><div class="fact"><small>${r.label}</small><strong>${r.count}<small>${r.unit}</small></strong></div><div class="fact"><small>触发阈值</small><strong>≥ ${r.thr}<small>${r.unit}</small></strong></div><div class="fact note">${r.note}</div></div>
+  <p class="thr">低风险 ≥ ${T.low} · 中风险 ≥ ${T.medium} · 高风险 ≥ ${T.high}（当前为${lvlName}）</p>
+  <div class="tw"><table class="rel"><thead><tr><th>申请单 / 时间</th><th>公司 / 信用代码 / 地址</th><th>经办人 / 证件 / 电话</th><th>法人 / 证件 / 电话</th><th>操作员 / 证件 / 电话</th></tr></thead><tbody>${r.rows.slice(0,shown).map(x=>rowHtml(x,r.hlKey)).join('')}</tbody></table></div>
+  ${r.rows.length>shown?`<button class="more-btn" data-more="${key}">继续显示关联记录（${shown} / ${r.rows.length}）</button>`:''}`;
+}
+function bodyHtml(r,key){
+  if(r.kind==='count')return countBody(r,key);
+  if(r.kind==='blacklist')return `<div class="tw"><table class="rel" style="min-width:520px"><thead><tr><th>名单主体</th><th>识别号</th><th>纳入原因</th></tr></thead><tbody>${r.matches.map(m=>`<tr><td><strong>${esc(m.subject)}</strong></td><td>${esc(m.identifier)}</td><td>${esc(m.reason)}</td></tr>`).join('')}</tbody></table></div>`;
+  const E=r.ent,sec=(t,rows,f)=>`<h5>${t}<span>${rows.length?'发现风险 · '+rows.length+' 条':'未发现相关记录'}</span></h5>${rows.length?`<div class="tw"><table class="rel" style="min-width:560px"><thead><tr>${f.map(x=>`<th>${x[1]}</th>`).join('')}</tr></thead><tbody>${rows.map(w=>`<tr>${f.map(x=>`<td>${esc(w[x[0]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}`;
+  return `<div class="ent"><p class="thr">企查查核验时间：2026-12-04 13:47 · 以下为本次审核证据</p>${sec('经营异常',E.abn,[['AddReason','列入原因'],['AddDate','列入日期'],['DecisionOffice','作出决定机关']])}${sec('失信核查',E.dis,[['Anno','案号']])}${sec('被执行人核查',E.enf,[['Anno','案号'],['Liandate','立案时间'],['ExecuteGov','执行法院'],['Biaodi','执行标的（元）'],['SuspectedApplicant','申请执行人']])}</div>`;
+}
+function summaryFact(r){
+  if(r.kind==='count')return `<span class="rfact">${r.label} <b>${r.count}</b> ${r.unit}（阈值 ≥ ${r.thr}）</span>`;
+  if(r.kind==='blacklist')return `<span class="rfact">命中名单 <b>${r.matches.length}</b> 条</span>`;
+  return `<span class="rfact">经营异常 <b>${r.ent.abn.length}</b> · 被执行 <b>${r.ent.enf.length}</b></span>`;
+}
+let openKeys=new Set();
+function ruleHtml(r,key){
+  const o=openKeys.has(key);
+  return `<div class="hr ${o?'open':''}" data-key="${key}"><button class="hr-sum" type="button" data-toggle="${key}" aria-expanded="${o}"><span class="rid">${r.id}</span><span class="rname">${r.name}</span>${summaryFact(r)}${tag(r.lv)}<span class="more">${o?'收起':'查看关联详情'} <i>›</i></span></button>${o?`<div class="hr-body">${bodyHtml(r,key)}</div>`:''}</div>`;
+}
+function rulesHtml(d){
+  const stages=[['AGENT','经办人审核'],['COMPANY','公司审核'],['OPERATOR','操作员审核']];
+  if(!d.rules.length)return `<div class="clear">已执行的审核规则未命中任何风险</div>${d.pending?`<div class="pend"><b>待核验</b>${d.pending}。以上“未命中”不能等同于“无风险”。</div>`:''}`;
+  return stages.map(([k,nm])=>{
+    const rs=d.rules.filter(r=>r.stage===k);if(!rs.length)return '';
+    let inner='',lastSub=null;
+    rs.forEach((r,i)=>{const key=`${d.id}-${r.id}-${r.sid||''}`;
+      if(r.subject&&r.subject!==lastSub){inner+=`<div class="subj">${r.subject}<small>${r.sid||''}</small></div>`;lastSub=r.subject}
+      inner+=ruleHtml(r,key)});
+    return `<div class="grp"><h4>${nm}<span class="n">命中 ${rs.length} 项</span></h4>${inner}</div>`}).join('')+(d.pending?`<div class="pend"><b>待核验</b>${d.pending}</div>`:'');
+}
+function resultHtml(d,ai){
+  const cls=d.lv==='HIGH'?'':d.lv==='MID'?'mid':'low';
+  const colors={HIGH:['#fdeceb','#d64545'],MID:['#fff3e4','#b06f22'],LOW:['#e8f6ee','#2f8a5b'],NONE:['#eef2f7','#667085']}[d.lv];
+  const names=d.rules.map(r=>`<span class="hit"><b>${r.id}</b>${r.name}</span>`).join('')||'<span class="wait">未命中风险规则</span>';
+  const op=d.rules.length?`共命中 ${d.rules.length} 项规则，请展开下方规则核对关联申请单。`:'已执行的审核规则未发现明显风险。';
+  return `<div class="concl ${cls}"><div class="big" style="background:${colors[0]};color:${colors[1]}"><div><b>${LV[d.lv]}</b><small>规则初判</small></div></div><div><h3>命中规则</h3><div class="hits">${names}</div><p class="opinion">${op}</p>${ai===undefined||ai===''?'':ai?`<div class="ai"><em>AI 摘要</em>${ai}</div>`:'<div class="ai wait"><span class="spin" style="display:inline-block;vertical-align:-3px;margin-right:8px"></span>AI 摘要生成中…</div>'}</div></div>`+rulesHtml(d);
+}
+function show(d,animate){
+  cur=d;clearTimeout(timer);openKeys=new Set();
+  $('#empty').classList.add('hidden');$('#view').classList.remove('hidden');$('#decide').classList.remove('hidden');
+  $('#vNo').textContent=d.no;$('#vCompany').textContent=d.name;
+  $('#vMeta').innerHTML=`<span>${d.st}</span><span>新办</span><span>申请 11-28 10:20</span><span>审核 ${d.t}</span>`;
+  $('#lvl').value='';$('#cmt').value='';
+  renderList();
+  const names=['读取申请单信息','经办人审核','公司审核','操作员审核','AI 摘要'];
+  const AI=d.rules.length?'命中规则的关联申请单存在多家企业共用同一经办人或地址的情况，建议逐条核对关联申请单的经办授权材料。':'';
+  const draw=n=>{$('#steps').innerHTML=names.map((s,i)=>`<div class="step ${i<n?'done':i===n?'run':''}">${i<n?'<span class="dot">✓</span>':i===n?'<span class="spin"></span>':'<span class="dot"></span>'}${s}</div>`).join('')};
+  if(!animate){draw(5);d._ai=AI;redraw();return}
+  $('#result').innerHTML='';draw(0);$('#go').disabled=true;$('#go').textContent='正在审核…';
+  const seq=[()=>draw(1),()=>draw(2),()=>draw(3),()=>{draw(4);d._ai=null;redraw()},()=>{draw(5);d._ai=AI;redraw();$('#go').disabled=false;$('#go').textContent='开始审核';toast('审核已完成')}];
+  let i=0;(function next(){if(i<seq.length){timer=setTimeout(()=>{seq[i++]();next()},i===0?500:900)}})();
+}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),1800)}
+$('#result').addEventListener('click',e=>{
+  const t=e.target.closest('[data-toggle]'),m=e.target.closest('[data-more]');
+  if(t){const k=t.dataset.toggle;openKeys.has(k)?openKeys.delete(k):openKeys.add(k);redraw()}
+  if(m){const k=m.dataset.more;const r=cur.rules.find(x=>`${cur.id}-${x.id}-${x.sid||''}`===k);r.shown=(r.shown||5)+25;redraw()}});
+function redraw(){const y=$('#view').scrollTop;$('#result').innerHTML=resultHtml(cur,cur._ai);$('#view').scrollTop=y}
+$('#list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b)show(DATA.find(d=>d.id==b.dataset.id),false)});
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;filter=b.dataset.f;document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===b));renderList()});
+$('#q').addEventListener('input',renderList);
+$('#entry').addEventListener('submit',e=>{e.preventDefault();const v=$('#no').value.replace(/\s+/g,'');if(!v)return toast('请输入申请单号');
+  const d=DATA.find(x=>x.no===v)||{...DATA[(v.length)%3],id:99,no:v};show(d,true);$('#no').value=''});
+$('#rerun').addEventListener('click',()=>cur&&show(cur,true));
+function saveThen(next){if(!$('#lvl').value)return toast('请选择风险等级');
+  if(cur){cur.done=true}toast('人工审核结论已保存');renderList();
+  if(next){const pending=DATA.find(d=>!d.done&&d!==cur);if(pending)show(pending,false);else{toast('已无待复核记录');$('#no').focus()}}}
+$('#save').addEventListener('click',()=>saveThen(false));
+$('#saveNext').addEventListener('click',()=>saveThen(true));
+document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='Enter')saveThen(true)});
+renderList();
+if(location.hash==='#demo')show(DATA[0],false);
+</script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+/*
+ * 实时辅助审核 · 精简版（v3）
+ * 原则：只做减法与精修。保持左右分栏与现有蓝色基调；只作用于 #singleView；不改 JS。
+ * 启用：在 index.html 中 workspace.css 之后追加
+ *   <link rel="stylesheet" href="/assets/single-review-v3.css" />
+ * 回退：删掉这一行。
+ */
+
+#singleView {
+  --v3-line: #e6ebf2;
+  --v3-line-soft: #eff2f7;
+  --v3-text: #1d2b3f;
+  --v3-sub: #7a8799;
+  --v3-faint: #a3aebd;
+  --v3-blue: #175cd3;
+  padding: 24px 32px 40px;
+}
+
+/* ============ 一、删：与审核无关的重复信息 ============ */
+/* 概览条：数据总量/记录数已在侧栏与列表标题中出现，"人工终审"在侧栏页脚也有 */
+#singleView > .stats { display: none; }
+/* 列表副标题、录入说明、空状态说明 */
+#singleView .history-panel .panel-head p,
+#singleView .empty-state p { display: none; }
+/* 每条记录里的"单笔审核"来源标签（本页全是实时审核） */
+#singleView .history-origin { display: none; }
+/* 结果头里的标题与重复计数，只留"命中 N 项规则" */
+#singleView .result-head > div > strong { display: none; }
+#singleView .result-head .meta-row span:nth-child(n+2) { display: none; }
+/* 申请单头部：只留 状态 · 申请时间（业务类型已在录入条，审核时间在版本下拉里） */
+#singleView .detail-heading .meta-row span:nth-child(2),
+#singleView .detail-heading .meta-row span:nth-child(4) { display: none; }
+/* 阶段说明、"命中"标签（有颜色胶囊已表达）、"详情"二字、意见来源、数据版本脚注 */
+#singleView .stage-opinion { display: none; }
+#singleView .rule-status.status-HIT { display: none; }
+#singleView .rule-detail-toggle { font-size: 0; padding: 0 2px; }
+#singleView .overall-opinion small { display: none; }
+#singleView .audit-sync-context { display: none; }
+/* 录入标题/说明仅保留给读屏器 */
+#singleView .audit-entry > div:first-child {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ============ 二、整体：两栏、统一的卡片语言 ============ */
+#singleView .workspace-grid {
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 16px; min-height: 0; align-items: start;
+}
+#singleView .panel {
+  border: 1px solid var(--v3-line); border-radius: 12px; box-shadow: none; background: #fff;
+}
+#singleView .detail-panel { min-height: 560px; }
+
+/* ============ 三、左栏：记录列表 ============ */
+#singleView .history-panel .panel-head { min-height: 0; padding: 16px 18px 6px; border-bottom: 0; }
+#singleView .history-panel .panel-head h2 { margin: 0; font-size: 14px; font-weight: 700; color: var(--v3-text); }
+#singleView .history-panel .count-pill {
+  padding: 0; background: none; color: var(--v3-faint); font-size: 12px; font-weight: 500;
+}
+#singleView .search-row { padding: 8px 14px 12px; background: #fff; border-bottom: 0; gap: 6px; }
+#singleView .search-row input {
+  height: 36px; padding: 0 12px; font-size: 13px;
+  border: 1px solid var(--v3-line); border-radius: 8px; background: #f6f8fb;
+}
+#singleView .search-row input:focus { background: #fff; }
+#singleView .search-row .icon-button {
+  width: 36px; height: 36px; border-radius: 8px; color: var(--v3-blue); background: #eef4ff; font-size: 13px;
+}
+#singleView .application-list { min-height: 300px; max-height: calc(100vh - 220px); border-top: 1px solid var(--v3-line-soft); }
+#singleView .application-item {
+  padding: 12px 18px; border-bottom: 1px solid var(--v3-line-soft); background: #fff;
+}
+#singleView .application-item:hover { background: #f8fafd; }
+#singleView .application-item.active { background: #f0f5ff; box-shadow: inset 3px 0 var(--v3-blue); }
+#singleView .application-item .item-no { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--v3-sub); }
+#singleView .application-item strong { margin: 5px 0 3px; font-size: 13.5px; font-weight: 600; color: var(--v3-text); }
+#singleView .application-item > span { font-size: 12px; line-height: 1.6; color: var(--v3-faint); }
+#singleView .human-review-tag { padding: 1px 7px; font-size: 11px; }
+#singleView .history-pagination { padding: 10px 8px; border-top: 1px solid var(--v3-line-soft); font-size: 12px; }
+#singleView .history-pagination button {
+  padding: 5px 10px; border: 1px solid var(--v3-line); border-radius: 6px; background: #fff; font-size: 12px;
+}
+
+/* ============ 四、右栏顶部：整体搜索条 ============ */
+#singleView .audit-entry { display: block; padding: 20px 24px; background: #fff; border-bottom: 1px solid var(--v3-line); }
+#singleView .audit-entry-controls {
+  display: flex; align-items: stretch; gap: 0;
+  border: 1px solid #cdd7e5; border-radius: 10px; background: #fff; overflow: hidden;
+  transition: border-color .15s, box-shadow .15s;
+}
+#singleView .audit-entry-controls:focus-within { border-color: #4f8ce8; box-shadow: 0 0 0 3px rgba(23, 92, 211, .12); }
+#singleView .audit-entry-controls select,
+#singleView .audit-entry-controls input {
+  height: 46px; border: 0; border-radius: 0; box-shadow: none; background-color: #fff; font-size: 14px;
+}
+#singleView .audit-entry-controls select {
+  flex: 0 0 96px; padding: 0 12px 0 16px; color: var(--v3-text); font-weight: 600; border-right: 1px solid var(--v3-line);
+}
+#singleView .audit-entry-controls input { flex: 1 1 auto; min-width: 0; padding: 0 16px; }
+#singleView .audit-entry-controls input::placeholder { color: var(--v3-faint); }
+#singleView .audit-entry-controls .primary-button {
+  flex: 0 0 auto; height: auto; padding: 0 28px; border-radius: 0; font-size: 14px; font-weight: 600;
+}
+
+/* ============ 五、空状态 ============ */
+#singleView .empty-state { min-height: 380px; padding: 40px 30px; background: #fff; }
+#singleView .empty-symbol {
+  width: 44px; height: 44px; margin-bottom: 14px; font-size: 19px; border-radius: 12px;
+  color: #a9c2ec; background: #f4f8fe; border: 0;
+}
+#singleView .empty-state h2 { margin: 0; font-size: 14px; font-weight: 500; color: var(--v3-faint); }
+
+/* ============ 六、申请单头部：压成两行 ============
+   第一行：公司名称（左） + 重新审核（右）
+   第二行：单号 · 状态 · 申请时间 · 历史版本（全部小字、同一行） */
+#singleView .detail-heading { min-height: 0; padding: 16px 24px 10px; border-bottom: 0; align-items: flex-start; gap: 16px; }
+#singleView .detail-heading > div { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; row-gap: 4px; }
+#singleView .detail-heading h2 {
+  order: 1; flex: 0 0 100%; margin: 0; font-size: 18px; font-weight: 700; line-height: 1.4; color: var(--v3-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#singleView .detail-heading .eyebrow { order: 2; margin: 0; font-size: 12.5px; font-weight: 500; letter-spacing: 0; color: var(--v3-sub); }
+#singleView .detail-heading .eyebrow::after { content: "·"; margin: 0 8px; color: #c4ccd8; }
+#singleView .detail-heading .meta-row { order: 3; align-items: center; gap: 0; }
+#singleView .detail-heading .meta-row span { padding: 0; background: none; border-radius: 0; font-size: 12.5px; color: var(--v3-sub); }
+#singleView .detail-heading .meta-row span + span::before { content: "·"; margin: 0 8px; color: #c4ccd8; }
+/* 历史版本：去掉边框，像一个可点的小文字菜单 */
+#singleView .detail-heading .meta-row select {
+  height: 24px; min-height: 0; margin-left: 10px; padding: 0 4px; max-width: 220px;
+  font-size: 12px; color: var(--v3-blue); border: 0; border-radius: 6px; background-color: transparent; box-shadow: none; cursor: pointer;
+}
+#singleView .detail-heading .meta-row select:hover { background-color: #f0f5ff; }
+/* 重新审核：弱化为小号幽灵按钮 */
+#singleView #rerunAudit {
+  flex: 0 0 auto; height: 28px; padding: 0 12px; font-size: 12.5px; font-weight: 500;
+  border: 1px solid var(--v3-line); border-radius: 6px; color: var(--v3-sub); background: #fff; white-space: nowrap;
+}
+#singleView #rerunAudit:hover { color: var(--v3-blue); border-color: #b9cdee; background: #f6f9fe; }
+
+/* ============ 七、审核结果：结论在前，明细在后 ============ */
+#singleView #auditResult { display: flex; flex-direction: column; }
+#singleView #auditResult > * { order: 5; }
+#singleView #auditResult > .review-state-notice { order: 0; }
+#singleView #auditResult > .result-head { order: 1; }
+#singleView #auditResult > .overall-opinion { order: 2; }
+#singleView #auditResult > .audit-stage-list { order: 3; }
+#singleView #auditResult > .decision-history { order: 4; }
+#singleView #auditResult > .decision-box { order: 5; }
+
+#singleView .review-state-notice { padding: 10px 24px; font-size: 12.5px; }
+
+/* 结果头：左侧一行小字，右侧综合等级 */
+#singleView .result-head { padding: 6px 24px 0; background: #fff; border: 0; }
+#singleView .result-head .meta-row { margin: 0; }
+#singleView .result-head .meta-row span { padding: 0; background: none; font-size: 12.5px; color: var(--v3-faint); }
+#singleView .result-head .risk-indicator { padding: 7px 14px; font-size: 13px; font-weight: 600; }
+
+/* 综合意见：浅蓝底，去掉左粗线与边框，更轻 */
+#singleView .overall-opinion { margin: 12px 24px 4px; padding: 14px 16px; border: 0; border-radius: 10px; background: #f3f7fe; }
+#singleView .overall-opinion strong { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--v3-blue); }
+#singleView .overall-opinion p { font-size: 13.5px; line-height: 1.75; color: #33445c; }
+#singleView .human-reviewed-opinion { align-items: baseline; }
+
+/* 三阶段：无外框，细线分段 */
+#singleView .audit-stage-list { gap: 0; padding: 6px 24px 10px; }
+#singleView .audit-stage-card { padding: 18px 0; border: 0; border-top: 1px solid var(--v3-line-soft); border-radius: 0; background: transparent; }
+#singleView .audit-stage-card:first-child { border-top: 0; }
+#singleView .stage-title-row h3 { font-size: 14px; font-weight: 700; color: var(--v3-text); }
+#singleView .stage-rule-items { gap: 8px; margin-top: 12px; }
+
+/* 规则条目：整行白底细边框；编号弱化，名称为主 */
+#singleView .rule-disclosure { border: 1px solid var(--v3-line); border-radius: 10px; background: #fff; }
+#singleView .stage-rule-summary { padding: 11px 14px; gap: 12px; background: #fff; border-radius: 10px; }
+#singleView .rule-disclosure > summary:hover { background: #f8fafd; }
+#singleView .rule-disclosure[open] > summary { border-bottom: 1px solid var(--v3-line-soft); }
+#singleView .stage-rule-items b.rule-id { font-size: 11.5px; font-weight: 500; color: var(--v3-faint); }
+#singleView .rule-name { font-size: 13.5px; font-weight: 600; color: var(--v3-text); }
+#singleView .rule-result-labels { gap: 6px; }
+#singleView .rule-status { padding: 2px 8px; font-size: 11px; font-weight: 600; }
+#singleView .rule-detail-body { padding: 4px 14px 14px; }
+#singleView .rule-facts strong { font-size: 16px; }
+
+/* 操作员：左侧细线表示从属 */
+#singleView .operator-result { margin-top: 14px; padding: 2px 0 2px 14px; border: 0; border-left: 2px solid #dfe8f6; border-radius: 0; background: transparent; }
+#singleView .operator-result-head h4 { font-size: 13px; font-weight: 600; }
+#singleView .operator-result > small { margin-top: 2px; font-size: 11.5px; color: var(--v3-faint); }
+#singleView .operator-result > p { display: none; }
+
+/* 风险胶囊：扁平、无光晕 */
+#singleView .risk-indicator { box-shadow: none; font-weight: 600; }
+#singleView .risk-indicator i { width: 7px; height: 7px; box-shadow: none; }
+#singleView .risk-indicator.compact { padding: 3px 9px; font-size: 11.5px; }
+
+/* 人工复核：一行，贴底 */
+#singleView .decision-history { padding: 12px 24px; border-top: 1px solid var(--v3-line-soft); background: #fff; }
+#singleView .decision-box {
+  display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 8px;
+  padding: 16px 24px; border-top: 1px solid var(--v3-line); background: #fafbfd; border-radius: 0 0 12px 12px;
+}
+#singleView .decision-box input {
+  height: 38px; padding: 0 12px; font-size: 13px; border: 1px solid #d5deea; border-radius: 8px; background: #fff;
+}
+#singleView .decision-box .primary-button { height: 38px; padding: 0 20px; font-size: 13px; font-weight: 600; border-radius: 8px; }
+
+/* ============ 八、全局控件手感 ============ */
+#singleView .primary-button { background: var(--v3-blue); border-radius: 8px; }
+#singleView .primary-button:hover { background: #124db5; }
+
+/* ============ 九、窄屏 ============ */
+@media (max-width: 1100px) {
+  #singleView .workspace-grid { grid-template-columns: 260px minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  #singleView { padding: 16px; }
+  #singleView .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  #singleView .audit-entry-controls select { flex-basis: 80px; padding-left: 12px; }
+  #singleView .audit-entry-controls .primary-button { padding: 0 18px; }
+  #singleView .detail-heading { flex-wrap: wrap; }
+  #singleView .detail-heading .meta-row select { margin: 8px 0 0; max-width: 100%; }
+  #singleView .decision-box { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>业务分析 · 简洁版样板</title>
+<style>
+:root{--ink:#111827;--mute:#8a94a6;--line:#eef0f4;--blue:#2f6bf0;--bg:#f5f6f8;--red:#e5484d;--green:#17a673;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.page{max-width:1120px;margin:0 auto;padding:22px}
+.card{background:#fff;border-radius:18px;border:1px solid var(--line);padding:20px 22px}
+/* top bar */
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.top h1{font-size:20px;margin:0 auto 0 0;font-weight:700}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:13px}
+.pill.dark{background:var(--ink);color:#fff;border-color:var(--ink)}
+.seg{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg span{padding:6px 12px;border-radius:9px;font-size:13px;color:var(--mute)}
+.seg .on{background:var(--ink);color:#fff}
+/* kpi */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+.kpi .lab{color:var(--mute);font-size:13px}
+.kpi .num{font-size:32px;font-weight:700;letter-spacing:-.03em;margin:8px 0 6px}
+.kpi .row{display:flex;align-items:center;justify-content:space-between}
+.delta{font-size:12px;font-weight:700;padding:3px 8px;border-radius:8px}
+.up{background:#e7f7f0;color:var(--green)}.dn{background:#fdecec;color:var(--red)}
+.spark{display:flex;gap:4px;align-items:flex-end;height:28px}
+.spark i{width:6px;border-radius:3px;background:#e4e8ef}.spark i:last-child{background:var(--blue)}
+.kpi.risk .num{color:var(--red)}.kpi.risk .spark i:last-child{background:var(--red)}
+/* main */
+.main{display:grid;grid-template-columns:1.8fr 1fr;gap:14px;margin-bottom:14px}
+.ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.ch h2{margin:0;font-size:16px}
+.chart{position:relative;height:250px;display:flex;align-items:flex-end;gap:2.5%;padding:8px 0 0 38px}
+.grid{position:absolute;left:38px;right:0;top:8px;bottom:26px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+.grid b{border-top:1px dashed #e8ebf0;height:0;position:relative}
+.grid b::before{content:attr(data-v);position:absolute;left:-38px;top:-8px;font-size:11px;color:var(--mute);font-weight:400}
+.col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;position:relative}
+.bar{width:100%;max-width:30px;border-radius:12px;margin-bottom:8px;background:repeating-linear-gradient(135deg,#eceff4 0 4px,#f6f7fa 4px 8px)}
+.col span{font-size:11px;color:var(--mute);height:18px}
+.col.act .bar{background:linear-gradient(#2f6bf0,#9cb9fa)}
+.col.act span{color:var(--ink);font-weight:700}
+.tip{position:absolute;top:calc(var(--t) - 52px);background:var(--blue);color:#fff;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:700;white-space:nowrap;box-shadow:0 6px 16px rgba(47,107,240,.3)}
+.tip::after{content:"";position:absolute;bottom:-4px;left:50%;margin-left:-4px;width:8px;height:8px;background:var(--blue);transform:rotate(45deg)}
+.leg{display:flex;gap:16px;font-size:12px;color:var(--mute);margin-top:6px}
+.leg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+/* donut */
+.half{position:relative;width:100%;max-width:260px;margin:6px auto 0}
+.half .c{position:absolute;left:0;right:0;bottom:2px;text-align:center}
+.half .c b{display:block;font-size:30px;letter-spacing:-.03em}.half .c span{color:var(--mute);font-size:12px}
+.list{margin-top:14px}
+.list div{display:flex;align-items:center;padding:7px 0}
+.list i{width:4px;height:16px;border-radius:2px;margin-right:10px}
+.list span{flex:1}.list em{font-style:normal;color:var(--mute);margin-right:10px}.list b{width:40px;text-align:right}
+/* bottom */
+.foot{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.cov{flex:1;min-width:260px}
+.cov .t{display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px}
+.cov .t span{color:var(--mute)}
+.track{height:8px;border-radius:5px;background:#eceff4;overflow:hidden}.track i{display:block;height:100%;width:81%;background:linear-gradient(90deg,#2f6bf0,#7ea3f7);border-radius:5px}
+.go{display:inline-flex;gap:8px;align-items:center;padding:11px 18px;border-radius:12px;background:var(--ink);color:#fff;font-weight:600}
+.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.main{grid-template-columns:1fr}}
+.cap{margin:22px 0 0;color:var(--mute);font-size:12px;text-align:center}
+</style></head><body><div class="page">
+
+<div class="top">
+  <h1>业务分析</h1>
+  <div class="seg"><span>全部</span><span class="on">新办</span><span>补办</span><span>变更</span><span>注销</span></div>
+  <span class="pill">近 30 天 ⌄</span>
+  <span class="pill dark">导出</span>
+</div>
+
+<div class="kpis">
+  <div class="card kpi"><div class="lab">申请量</div><div class="num">1,684</div>
+    <div class="row"><span class="delta up">↑ 8.3%</span><div class="spark"><i style="height:14px"></i><i style="height:20px"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:18px"></i><i style="height:28px"></i></div></div></div>
+  <div class="card kpi"><div class="lab">已处理率</div><div class="num">89.7%</div>
+    <div class="row"><span class="delta up">↑ 3.2%</span><div class="spark"><i style="height:18px"></i><i style="height:16px"></i><i style="height:20px"></i><i style="height:22px"></i><i style="height:24px"></i><i style="height:26px"></i></div></div></div>
+  <div class="card kpi risk"><div class="lab">高风险</div><div class="num">57</div>
+    <div class="row"><span class="delta dn">↑ 12%</span><div class="spark"><i style="height:10px"></i><i style="height:14px"></i><i style="height:12px"></i><i style="height:18px"></i><i style="height:16px"></i><i style="height:26px"></i></div></div></div>
+  <div class="card kpi"><div class="lab">日均申请</div><div class="num">56.1</div>
+    <div class="row"><span class="delta dn">↓ 1.4%</span><div class="spark"><i style="height:22px"></i><i style="height:24px"></i><i style="height:20px"></i><i style="height:26px"></i><i style="height:22px"></i><i style="height:20px"></i></div></div></div>
+</div>
+
+<div class="main">
+  <div class="card">
+    <div class="ch"><h2>趋势</h2><div class="seg"><span class="on">时间</span><span>地区</span><span>行业</span></div></div>
+    <div class="chart">
+      <div class="grid"><b data-v="400"></b><b data-v="300"></b><b data-v="200"></b><b data-v="100"></b><b data-v="0"></b></div>
+      <div class="col"><div class="bar" style="height:38%"></div><span>1月</span></div>
+      <div class="col"><div class="bar" style="height:52%"></div><span>2月</span></div>
+      <div class="col"><div class="bar" style="height:44%"></div><span>3月</span></div>
+      <div class="col"><div class="bar" style="height:63%"></div><span>4月</span></div>
+      <div class="col"><div class="bar" style="height:40%"></div><span>5月</span></div>
+      <div class="col"><div class="bar" style="height:56%"></div><span>6月</span></div>
+      <div class="col act" style="--t:30%"><div class="tip" style="--t:0px;top:calc(100% - 26px - 80% - 44px)">312 单 · 91%</div><div class="bar" style="height:80%"></div><span>7月</span></div>
+      <div class="col"><div class="bar" style="height:58%"></div><span>8月</span></div>
+      <div class="col"><div class="bar" style="height:36%"></div><span>9月</span></div>
+      <div class="col"><div class="bar" style="height:48%"></div><span>10月</span></div>
+      <div class="col"><div class="bar" style="height:66%"></div><span>11月</span></div>
+      <div class="col"><div class="bar" style="height:72%"></div><span>12月</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ch"><h2>业务构成</h2></div>
+    <div class="half"><svg viewBox="0 0 200 110" width="100%">
+      <g fill="none" stroke-width="20" stroke-linecap="round">
+        <path d="M20 100 A80 80 0 0 1 98 20" stroke="#2f6bf0"/>
+        <path d="M112 21 A80 80 0 0 1 163 53" stroke="#12b5a6"/>
+        <path d="M169 64 A80 80 0 0 1 177 88" stroke="#f0a63a"/>
+        <path d="M179 96 A80 80 0 0 1 180 100" stroke="#8b6bd9"/></g></svg>
+      <div class="c"><b>1,684</b><span>申请总量</span></div></div>
+    <div class="list">
+      <div><i style="background:#2f6bf0"></i><span>新办</span><em>976</em><b>58%</b></div>
+      <div><i style="background:#12b5a6"></i><span>补办</span><em>371</em><b>22%</b></div>
+      <div><i style="background:#f0a63a"></i><span>变更</span><em>202</em><b>12%</b></div>
+      <div><i style="background:#8b6bd9"></i><span>注销</span><em>135</em><b>8%</b></div>
+    </div>
+  </div>
+</div>
+
+<div class="card foot">
+  <div class="cov"><div class="t"><b>审核覆盖</b><span>1,372 / 1,684</span></div><div class="track"><i></i></div></div>
+  <span class="go ghost">未审核 312 ›</span>
+  <span class="go">✦ 生成分析摘要</span>
+</div>
+
+<p class="cap">仅为示意，数据为虚构 · 筛选在顶部全局生效，所有卡片同一范围</p>
+</div></body></html>

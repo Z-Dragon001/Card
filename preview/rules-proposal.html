@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>规则清单 · 优化方案预览</title>
+<style>
+:root{--blue:#2f62d9;--blue-soft:#eaf2ff;--ink:#1d2939;--sub:#667085;--faint:#98a2b3;--line:#e6ebf2;--page:#f4f6fa;--red:#d64545;--red-bg:#fdeceb;--amber:#b06f22;--amber-bg:#fff3e4;--green:#2f8a5b;--green-bg:#e8f6ee}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;background:var(--page);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);height:100vh}
+.side{background:linear-gradient(168deg,#0e2d49,#071827);color:#fff;padding:22px 12px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;gap:10px;align-items:center;padding:0 8px 18px}.brand b{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#2f62d9}.brand small{display:block;opacity:.6;font-size:11px}
+.nav{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:none;color:#c9d6e4}.nav.on{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.main{padding:14px 18px;display:flex;flex-direction:column;min-width:0;min-height:0}
+.panel{flex:1;min-height:0;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+
+/* toolbar */
+.bar{flex:0 0 auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px 10px}
+.tabs{display:inline-flex;gap:4px;padding:4px;border-radius:11px;background:#eef2f7}
+.tab{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border:0;border-radius:8px;background:transparent;color:#667085;font-weight:600}
+.tab span{padding:1px 7px;border-radius:999px;background:#dfe6ef;color:#75879c;font-size:11px;font-weight:500}
+.tab.on{background:#fff;color:var(--blue);box-shadow:0 1px 5px rgba(24,54,83,.1)}.tab.on span{background:var(--blue-soft);color:var(--blue)}
+.search{flex:1 1 200px;max-width:280px;height:38px;padding:0 12px;border:1px solid #e1e7ef;border-radius:9px;background:#f6f8fb}
+.search:focus{outline:none;border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(51,102,214,.12)}
+.chips{display:flex;gap:6px}
+.chip{padding:6px 12px;border:1px solid #e1e7ef;border-radius:999px;background:#fff;color:var(--sub);font-size:12px}
+.chip.on{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:600}
+.ver{margin-left:auto;text-align:right;color:var(--faint);font-size:12px;line-height:1.5}
+.ver b{color:var(--sub);font-weight:600}
+.sum{flex:0 0 auto;display:flex;gap:22px;align-items:center;padding:0 18px 12px;color:var(--sub);font-size:12.5px;border-bottom:1px solid var(--line)}
+.sum b{color:var(--ink);font-size:15px;margin-right:2px}
+.sum .hint{margin-left:auto;color:var(--faint);font-size:12px}
+
+/* list */
+.list{flex:1;min-height:0;overflow:auto;padding:6px 18px 18px}
+.stage{margin-top:14px}
+.stage-h{display:flex;align-items:center;gap:10px;padding:6px 0 8px;cursor:pointer;user-select:none;border:0;background:none;width:100%;text-align:left}
+.stage-no{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--blue-soft);color:var(--blue);font-weight:800;font-size:13px}
+.stage-h h3{margin:0;font-size:16px;font-weight:800;color:#172c46}
+.stage-h .cnt{padding:2px 10px;border-radius:999px;background:#eef2f7;color:var(--sub);font-size:12px}
+.stage-h .cnt.all{background:var(--green-bg);color:var(--green)}
+.stage-h i{margin-left:auto;display:inline-block;width:8px;height:8px;border-right:2px solid var(--faint);border-bottom:2px solid var(--faint);transform:rotate(45deg);transition:transform .15s}
+.stage.closed .stage-h i{transform:rotate(-45deg)}
+.stage.closed .rows{display:none}
+.rows{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.rhead,.row{display:grid;grid-template-columns:52px 74px minmax(0,1fr) 430px 150px;gap:12px;align-items:center;padding:0 16px}
+.rhead{height:36px;background:#f6f8fb;color:var(--faint);font-size:12px;font-weight:600}
+.row{min-height:64px;border-top:1px solid #edf0f4;transition:background .12s}
+.row:hover{background:#fafcff}
+.row.dirty{background:#fffdf6;box-shadow:inset 3px 0 0 #e0a02d}
+.row.off{opacity:.55}
+.row.off .thr input{background:#f6f8fb}
+.id{justify-self:start;padding:2px 8px;border-radius:6px;background:#eaf0fb;color:#2f4f8f;font-size:12px;font-weight:700}
+.name strong{display:block;font-size:14px;font-weight:600;color:#172c46}
+.name small{display:block;margin-top:2px;overflow:hidden;color:var(--faint);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.sw{position:relative;width:38px;height:22px;display:inline-block}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.sw span{position:absolute;inset:0;border-radius:999px;background:#d0d5dd;transition:background .15s}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s}
+.sw input:checked+span{background:var(--blue)}.sw input:checked+span::after{transform:translateX(16px)}
+.sw input:disabled{cursor:not-allowed}.sw input:disabled+span{opacity:.5}
+.thr{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.lv{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 8px;border:1px solid var(--line);border-radius:9px;background:#fff}
+.lv:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px rgba(51,102,214,.12)}
+.lv.bad{border-color:var(--red);background:#fffafa}
+.lv label{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;white-space:nowrap}
+.lv label i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.lv.LOW label{color:#277fae}.lv.MED label{color:var(--amber)}.lv.HIGH label{color:var(--red)}
+.lv small{color:var(--faint)}
+.lv input{width:100%;min-width:0;height:28px;border:0;background:transparent;text-align:right;font-weight:700;font-size:14px;outline:none;-moz-appearance:textfield}
+.lv input::-webkit-outer-spin-button,.lv input::-webkit-inner-spin-button{opacity:1}
+.lv em{font-style:normal;color:var(--faint);font-size:12px}
+.fixed{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:12.5px}
+.pill{padding:3px 11px;border-radius:999px;font-size:12px;font-weight:700}.pill.red{background:var(--red-bg);color:var(--red)}.pill.gray{background:#eef1f5;color:#7d899a}
+.act{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-size:12px;color:var(--faint)}
+.act .ok{display:inline-flex;align-items:center;gap:5px;color:var(--green)}.act .ok::before{content:"✓";font-weight:800}
+.btn{height:32px;padding:0 14px;border-radius:8px;border:1px solid #d9e0ea;background:#fff;font-size:12.5px;font-weight:600;color:#344054}
+.btn.pri{border-color:var(--blue);background:var(--blue);color:#fff}
+.btn.link{border:0;background:none;color:var(--blue);padding:0 4px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.err{grid-column:4/6;margin:-4px 0 8px;color:var(--red);font-size:12px}
+.row.haserr{padding-bottom:0}
+
+/* empty */
+.empty{display:grid;place-items:center;text-align:center;padding:60px 20px;color:var(--sub)}
+.empty .sym{display:grid;place-items:center;width:60px;height:60px;margin:0 auto 14px;border-radius:18px;background:var(--blue-soft);color:var(--blue);font-size:24px;font-weight:800}
+.empty h3{margin:0 0 6px;color:var(--ink)}
+.none{padding:40px;text-align:center;color:var(--faint)}
+
+/* dirty bar */
+.dbar{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid #f1dcb8;background:#fffaf1;color:#9c641e}
+.dbar[hidden]{display:none}.dbar b{font-size:15px}
+.dbar .sp{flex:1}
+.toast{position:fixed;left:50%;top:22px;transform:translateX(-50%);padding:10px 18px;background:#102a43;color:#fff;border-radius:10px;font-size:13px;z-index:9}
+.tag{position:fixed;right:14px;bottom:12px;padding:6px 12px;border-radius:8px;background:#102a43;color:#fff;font-size:12px;opacity:.9}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><b>关</b><div><strong>制卡智审</strong><small>辅助审核工作台</small></div></div>
+    <button class="nav">实时辅助审核</button><button class="nav">历史批量审核</button><button class="nav on">规则清单</button><button class="nav">风险名单</button><button class="nav">业务分析</button><button class="nav">设置</button>
+  </aside>
+  <main class="main">
+    <section class="panel">
+      <div class="bar">
+        <div class="tabs" id="tabs"></div>
+        <input class="search" id="q" type="search" placeholder="搜索规则编号 / 名称" aria-label="搜索规则" />
+        <div class="chips" id="chips">
+          <button class="chip on" data-f="all">全部</button><button class="chip" data-f="on">已启用</button><button class="chip" data-f="off">已停用</button>
+        </div>
+        <div class="ver">规则版本 <b>5.1.0</b><br>阈值保存后用于下一次审核，运行中的批次沿用创建时的规则</div>
+      </div>
+      <div class="sum" id="sum"></div>
+      <div class="list" id="list"></div>
+      <div class="dbar" id="dbar" hidden><b id="dn">0</b> 项阈值未保存<span class="sp"></span><button class="btn" id="discard">放弃修改</button><button class="btn pri" id="saveAll">全部保存</button></div>
+    </section>
+  </main>
+</div>
+<div class="tag">优化方案预览 · 模拟保存，未改动项目文件</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const STAGES=[['AGENT','经办人审核'],['COMPANY','公司审核'],['OPERATOR','操作员审核']];
+const TD={low:3,medium:5,high:10};
+const T=(a,b=5,c=10)=>({low:a,medium:b,high:c});
+const D1='计数包含当前申请单，证件号跨经办人、法人及全部操作员比对';
+const RULES=[
+ {id:'B-A01',name:'经办人·黑名单用户',stage:'AGENT',bt:'NEW',fixed:true,hint:'由风险名单自动判定'},
+ {id:'N-A01',name:'经办人·一人多号',stage:'AGENT',bt:'NEW',desc:'同一经办人使用多个手机号；'+D1,th:T(3)},
+ {id:'N-A02',name:'经办人·一号多人',stage:'AGENT',bt:'NEW',desc:'同一手机号对应多名经办人；'+D1,th:T(3)},
+ {id:'N-A03',name:'经办人·一人多企',stage:'AGENT',bt:'NEW',desc:'同一经办人办理多家企业；'+D1,th:T(3)},
+ {id:'N-C08',name:'企业登记与经营司法风险',stage:'COMPANY',bt:'NEW',fixed:true,hint:'审核时查询企查查，任一风险命中',desc:'登记注销、未移出的经营异常、失信记录或被执行记录，任一项命中即为高风险'},
+ {id:'B-C01',name:'法人·黑名单用户',stage:'COMPANY',bt:'NEW',fixed:true,hint:'由风险名单自动判定'},
+ {id:'B-C02',name:'企业·黑名单公司',stage:'COMPANY',bt:'NEW',fixed:true,hint:'由风险名单自动判定'},
+ {id:'B-C03',name:'企业地址·黑名单地区',stage:'COMPANY',bt:'NEW',fixed:true,hint:'由风险名单自动判定'},
+ {id:'N-C01',name:'法人·一人多企',stage:'COMPANY',bt:'NEW',desc:'同一法人对应多家企业；'+D1,th:T(3)},
+ {id:'N-C02',name:'企业·同址多企（企业地址）',stage:'COMPANY',bt:'NEW',desc:'使用企业地址，归并同一园区或楼栋，按企业统一社会信用代码去重；计数包含当前申请单',th:T(2)},
+ {id:'N-C04',name:'不同企业对应同一个经营地址',stage:'COMPANY',bt:'NEW',desc:'按完整企业地址精确比对，保留门牌、楼栋和房号',th:T(2)},
+ {id:'N-C05',name:'法人·一人多号',stage:'COMPANY',bt:'NEW',desc:'同一法人使用多个手机号；'+D1,th:T(3)},
+ {id:'N-C06',name:'法人·一号多人',stage:'COMPANY',bt:'NEW',desc:'同一手机号对应多名法人；'+D1,th:T(3)},
+ {id:'N-C07',name:'法人×经办人·交叉多企',stage:'COMPANY',bt:'NEW',desc:'两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重',th:T(2)},
+ {id:'B-O01',name:'操作员·黑名单用户',stage:'OPERATOR',bt:'NEW',fixed:true,hint:'由风险名单自动判定'},
+ {id:'N-O01',name:'操作员·一人多企',stage:'OPERATOR',bt:'NEW',desc:'同一操作员办理多家企业；'+D1,th:T(3)},
+ {id:'N-O04',name:'操作员·一人多号',stage:'OPERATOR',bt:'NEW',desc:'同一操作员使用多个手机号；'+D1,th:T(3)},
+ {id:'N-O05',name:'操作员·一号多人',stage:'OPERATOR',bt:'NEW',desc:'同一手机号对应多名操作员；'+D1,th:T(3)},
+ {id:'N-O06',name:'操作员×法人·交叉多企',stage:'OPERATOR',bt:'NEW',desc:'两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重',th:T(2)},
+ {id:'N-O07',name:'操作员×经办人·交叉多企',stage:'OPERATOR',bt:'NEW',desc:'两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重',th:T(2)},
+ {id:'C-01',name:'制卡后短期内申请注销',stage:'COMPANY',bt:'CANCEL',pending:true},
+ {id:'C-02',name:'企业工商注销状态核验',stage:'COMPANY',bt:'CANCEL',pending:true},
+].map(r=>({enabled:!r.pending,...r,saved:r.th?{...r.th}:null,draft:r.th?{...r.th}:null}));
+rulesDefault(RULES.find(r=>r.id==='N-O05'),false);
+RULES.find(r=>r.id==='N-C06').enabled=false;
+function rulesDefault(r){/* noop – keeps preview data explicit */}
+const BT=[['NEW','新办业务'],['REPLACE','补办业务'],['CANCEL','注销业务'],['CHANGE','变更业务']];
+let bt='NEW',flt='all',closed=new Set();
+const defaults=r=>({low:['N-C02','N-C04','N-C07','N-O06','N-O07'].includes(r.id)?2:3,medium:5,high:10});
+const dirtyRules=()=>RULES.filter(r=>r.th&&['low','medium','high'].some(k=>Number(r.draft[k])!==r.saved[k]));
+function validate(r){const v=['low','medium','high'].map(k=>Number(r.draft[k]));
+  if(!v.every(x=>Number.isInteger(x)&&x>0))return '请输入正整数';
+  if(!(v[0]<v[1]&&v[1]<v[2]))return '三个阈值须依次增大：低 < 中 < 高';return ''}
+function ruleRow(r){
+  const dirty=dirtyRules().includes(r),err=dirty?validate(r):'';
+  const inputs=r.th?`<div class="thr">${[['low','低风险','LOW'],['medium','中风险','MED'],['high','高风险','HIGH']].map(([k,l,c])=>`<div class="lv ${c} ${err&&dirty?'bad':''}"><label><i></i>${l}</label><small>≥</small><input type="number" min="1" step="1" value="${esc(r.draft[k])}" data-id="${r.id}" data-k="${k}" ${r.enabled?'':'disabled'} aria-label="${esc(r.name)}${l}阈值"/><em>${r.id==='N-C02'||r.id==='N-C04'?'家':'次'}</em></div>`).join('')}</div>`
+    :r.pending?`<div class="fixed"><span class="pill gray">功能待完善</span>当前暂不参与审核</div>`
+    :`<div class="fixed"><span class="pill red">固定高风险</span>${esc(r.hint||'')}</div>`;
+  const act=r.th?(dirty?`<button class="btn link" data-reset="${r.id}">恢复默认</button><button class="btn pri" data-save="${r.id}" ${err?'disabled':''}>保存</button>`:`<span class="ok">已保存</span>`):'';
+  return `<div class="row ${r.enabled?'':'off'} ${dirty?'dirty':''} ${err?'haserr':''}"><label class="sw"><input type="checkbox" data-toggle="${r.id}" ${r.enabled?'checked':''} ${r.pending?'disabled':''} aria-label="启用${esc(r.name)}"/><span></span></label><span class="id">${r.id}</span><div class="name"><strong>${esc(r.name)}</strong><small title="${esc(r.desc||'')}">${esc(r.desc||(r.hint||''))}</small></div>${inputs}<div class="act">${act}</div></div>${err?`<div class="row" style="min-height:0;border-top:0;padding-top:0;display:block;background:#fffdf6;box-shadow:inset 3px 0 0 #e0a02d"><div class="err" style="margin:0 0 8px 138px">${err}</div></div>`:''}`;
+}
+function render(){
+  const q=$('#q').value.trim().toLowerCase();
+  $('#tabs').innerHTML=BT.map(([k,l])=>`<button class="tab ${k===bt?'on':''}" data-bt="${k}">${l}<span>${RULES.filter(r=>r.bt===k).length}</span></button>`).join('');
+  const all=RULES.filter(r=>r.bt===bt),on=all.filter(r=>r.enabled&&!r.pending),tiered=all.filter(r=>r.th),fixed=all.filter(r=>r.fixed);
+  $('#sum').innerHTML=all.length?`<span><b>${on.length}</b> / ${all.length} 项启用</span><span><b>${tiered.length}</b> 项可调阈值</span><span><b>${fixed.length}</b> 项固定高风险</span><span class="hint">修改阈值后，该行会高亮并出现“保存”；也可在底部一次性保存</span>`:'';
+  const rows=all.filter(r=>(flt==='all'||(flt==='on'&&r.enabled&&!r.pending)||(flt==='off'&&(!r.enabled||r.pending)))&&(!q||(r.id+r.name).toLowerCase().includes(q)));
+  if(!all.length){$('#list').innerHTML=`<div class="empty"><div><div class="sym">规</div><h3>暂无${BT.find(x=>x[0]===bt)[1].replace('业务','')}审核规则</h3><p>该业务的审核规则尚未实现，当前不能依据规则形成审核结论。</p></div></div>`}
+  else if(!rows.length){$('#list').innerHTML='<div class="none">没有符合条件的规则</div>'}
+  else{
+    const groups=bt==='NEW'?STAGES:[['COMPANY','公司审核']];
+    $('#list').innerHTML=groups.map(([k,nm],i)=>{
+      const rs=rows.filter(r=>r.stage===k);if(!rs.length)return '';
+      const tot=all.filter(r=>r.stage===k),en=tot.filter(r=>r.enabled&&!r.pending).length;
+      return `<section class="stage ${closed.has(k)?'closed':''}"><button class="stage-h" data-stage="${k}"><span class="stage-no">0${i+1}</span><h3>${nm}</h3><span class="cnt ${en===tot.length?'all':''}">${en} / ${tot.length} 项启用</span><i></i></button><div class="rows"><div class="rhead"><span>启用</span><span>编号</span><span>规则</span><span>风险阈值（命中数量 ≥ 阈值时判定对应风险）</span><span style="text-align:right">操作</span></div>${rs.map(ruleRow).join('')}</div></section>`}).join('');
+  }
+  const d=dirtyRules();$('#dbar').hidden=!d.length;$('#dn').textContent=d.length;
+  $('#saveAll').disabled=d.some(r=>validate(r));
+}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),1600)}
+const nums=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,Number(v)]));
+const fakeSave=async(r,patch)=>{await new Promise(x=>setTimeout(x,200));Object.assign(r,patch)};
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-bt]');if(b){bt=b.dataset.bt;render()}});
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;flt=b.dataset.f;document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===b));render()});
+$('#q').addEventListener('input',render);
+$('#list').addEventListener('click',async e=>{
+  const st=e.target.closest('[data-stage]');if(st){const k=st.dataset.stage;closed.has(k)?closed.delete(k):closed.add(k);return render()}
+  const rs=e.target.closest('[data-reset]');if(rs){const r=RULES.find(x=>x.id===rs.dataset.reset);r.draft=defaults(r);toast('已填入默认值，保存后生效');return render()}
+  const sv=e.target.closest('[data-save]');if(sv){const r=RULES.find(x=>x.id===sv.dataset.save);await fakeSave(r,{saved:nums(r.draft)});r.draft={...r.saved};toast('规则设置已保存');render()}
+});
+$('#list').addEventListener('change',async e=>{
+  const t=e.target.closest('[data-toggle]');if(t){const r=RULES.find(x=>x.id===t.dataset.toggle);await fakeSave(r,{enabled:t.checked});toast(t.checked?'规则已启用':'规则已停用');render()}
+});
+let focusKey=null;
+$('#list').addEventListener('input',e=>{
+  const i=e.target.closest('[data-k]');if(!i)return;const r=RULES.find(x=>x.id===i.dataset.id);r.draft[i.dataset.k]=i.value;
+  focusKey=i.dataset.id+'|'+i.dataset.k;const pos=i.selectionStart;const y=$('#list').scrollTop;render();$('#list').scrollTop=y;
+  const n=document.querySelector(`[data-id="${r.id}"][data-k="${i.dataset.k}"]`);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch{}}
+});
+$('#discard').addEventListener('click',()=>{dirtyRules().forEach(r=>r.draft={...r.saved});render()});
+$('#saveAll').addEventListener('click',async()=>{const d=dirtyRules();for(const r of d){await fakeSave(r,{saved:nums(r.draft)});r.draft={...r.saved}}toast(`已保存 ${d.length} 项阈值`);render()});
+// demo: pre-dirty two rows so the editing state is visible with #demo
+if(location.hash==='#demo'){const a=RULES.find(r=>r.id==='N-A03');a.draft={low:3,medium:6,high:12};const b=RULES.find(r=>r.id==='N-C01');b.draft={low:5,medium:5,high:10}}
+render();
+</script>
+</body>
+</html>

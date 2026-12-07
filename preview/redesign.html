@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>实时辅助审核 · 重新设计稿</title>
+<style>
+:root{
+  --ink:#16243a; --sub:#6b7a8e; --faint:#a3aebd; --line:#e6ebf2; --line2:#f0f3f8;
+  --page:#f3f6fb; --navy:#102a43; --blue:#175cd3; --blue-soft:#eef4ff;
+  --high:#c9362b; --high-bg:#fdeeec; --mid:#b45f06; --mid-bg:#fff3e0;
+  --low:#2b6cb0; --low-bg:#e8f1fc; --ok:#1c7a4c; --ok-bg:#e8f6ee; --unk:#7a8799; --unk-bg:#eff2f6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:14px/1.55 "PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+
+/* ---------- 外壳 ---------- */
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:22px 12px 16px;background:linear-gradient(170deg,#0e2d49,#081c2f);color:#c3d3e3}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 22px;color:#fff;font-weight:700;letter-spacing:.04em}
+.brand i{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:#fff;color:var(--blue);font-style:normal;font-size:16px}
+.nav button{display:block;width:100%;padding:10px 12px;margin-bottom:2px;border:0;border-radius:8px;background:none;color:inherit;text-align:left;font-size:13.5px}
+.nav button:hover{background:rgba(255,255,255,.07)}
+.nav button.on{background:rgba(105,177,255,.18);color:#fff;font-weight:600}
+.src{margin-top:auto;padding:12px;font-size:12px;color:#8fa6bd}
+.src b{display:flex;align-items:center;gap:7px;color:#cfe0f0;font-weight:500}
+.src b::before{content:"";width:7px;height:7px;border-radius:50%;background:#4cc38a}
+
+/* ---------- 主区 ---------- */
+main{min-width:0;padding:22px 28px 28px}
+.bar{display:flex;align-items:stretch;max-width:640px;margin-bottom:18px;border:1px solid #cdd7e5;border-radius:10px;background:#fff;overflow:hidden;transition:.15s}
+.bar:focus-within{border-color:#4f8ce8;box-shadow:0 0 0 3px rgba(23,92,211,.12)}
+.bar select,.bar input{height:42px;border:0;background:#fff;outline:0}
+.bar select{flex:0 0 88px;padding:0 10px 0 14px;font-weight:600;border-right:1px solid var(--line)}
+.bar input{flex:1;min-width:0;padding:0 14px}
+.bar input::placeholder{color:var(--faint)}
+.bar button{padding:0 24px;border:0;background:var(--blue);color:#fff;font-weight:600}
+.bar button:hover{background:#124db5}
+
+.cols{display:grid;grid-template-columns:272px minmax(0,1fr);gap:16px;align-items:start}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px}
+
+/* ---------- 左：记录列表 ---------- */
+.list-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 8px;font-weight:700;font-size:13.5px}
+.list-head small{color:var(--faint);font-weight:400}
+.list{max-height:calc(100vh - 190px);overflow:auto}
+.row{display:grid;grid-template-columns:8px minmax(0,1fr);gap:10px;align-items:start;width:100%;padding:11px 16px;border:0;border-top:1px solid var(--line2);background:#fff;text-align:left}
+.row:hover{background:#f8fafd}
+.row.on{background:var(--blue-soft)}
+.dot{width:8px;height:8px;margin-top:7px;border-radius:50%}
+.row b{display:block;overflow:hidden;font-size:13.5px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.row small{display:block;color:var(--faint);font-size:12px}
+.d-HIGH{background:var(--high)}.d-MID{background:#e8912a}.d-LOW{background:#4a8fd8}.d-NONE{background:#3fb37f}.d-UNK{background:#b4bdc9}
+.pager{display:flex;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line2);color:var(--faint);font-size:12px}
+
+/* ---------- 右：详情 ---------- */
+.empty{display:grid;place-items:center;min-height:420px;color:var(--faint);text-align:center}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 24px 4px}
+.head h2{margin:0;font-size:19px;line-height:1.4}
+.head .sub{margin-top:2px;color:var(--sub);font-size:12.5px}
+.head .sub i{margin:0 7px;color:#c4ccd8;font-style:normal}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:7px 14px;border-radius:999px;font-weight:700;font-size:13px;white-space:nowrap}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.p-HIGH{color:var(--high);background:var(--high-bg)}.p-MID{color:var(--mid);background:var(--mid-bg)}
+.p-LOW{color:var(--low);background:var(--low-bg)}.p-NONE{color:var(--ok);background:var(--ok-bg)}.p-UNK{color:var(--unk);background:var(--unk-bg)}
+.verdict{margin:14px 24px 0;padding:14px 16px;border-radius:10px;background:#f3f7fe;color:#33445c;line-height:1.8}
+
+/* 三阶段概览：一眼看出哪一环有问题 */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 24px 0}
+.step{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:left}
+.step:hover{border-color:#b9cdee}
+.step.on{border-color:var(--blue);background:var(--blue-soft)}
+.step span{font-weight:600;font-size:13px}
+.step em{font-style:normal;font-size:12px;font-weight:600}
+.e-HIGH{color:var(--high)}.e-MID{color:var(--mid)}.e-LOW{color:var(--low)}.e-NONE{color:var(--ok)}.e-UNK{color:var(--unk)}
+
+/* 阶段内容：只列出需要看的命中项 */
+.body{padding:6px 24px 4px}
+.hit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line2)}
+.hit:last-of-type{border-bottom:0}
+.hit h4{margin:0;font-size:13.5px}
+.hit h4 small{margin-right:8px;color:var(--faint);font-weight:500}
+.hit p{grid-column:1;margin:0;color:var(--sub);font-size:12.5px}
+.meter{grid-row:1/3;grid-column:2;text-align:right}
+.meter b{font-size:20px;font-variant-numeric:tabular-nums}
+.meter small{display:block;color:var(--faint);font-size:11.5px}
+.who{margin:14px 0 0;padding-left:12px;border-left:2px solid #dfe8f6}
+.who>h5{display:flex;align-items:center;gap:10px;margin:0;font-size:13px}
+.who>h5 small{color:var(--faint);font-weight:400}
+.clean{padding:16px 0;color:var(--ok);font-size:13px}
+.fold{margin:2px 0 12px;color:var(--faint);font-size:12.5px}
+
+/* 人工结论：贴底，一行完成 */
+.decide{display:flex;align-items:center;gap:12px;padding:14px 24px;border-top:1px solid var(--line);background:#fafbfd;border-radius:0 0 12px 12px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid #cdd7e5;border-radius:8px;overflow:hidden;background:#fff}
+.seg button{padding:7px 14px;border:0;border-right:1px solid var(--line);background:#fff;font-size:13px;color:var(--sub)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:#f6f9fe}
+.seg button.on{background:var(--blue);color:#fff;font-weight:600}
+.decide input{flex:1;min-width:140px;height:36px;padding:0 12px;border:1px solid #d5deea;border-radius:8px;outline:0;background:#fff}
+.decide input:focus{border-color:#4f8ce8}
+.save{height:36px;padding:0 20px;border:0;border-radius:8px;background:var(--blue);color:#fff;font-weight:600}
+.save:disabled{background:#c7d3e6;cursor:not-allowed}
+.ghost{height:28px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--sub);font-size:12.5px}
+.ghost:hover{color:var(--blue);border-color:#b9cdee}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);padding:10px 18px;border-radius:8px;background:var(--navy);color:#fff;font-size:13px;opacity:0;pointer-events:none;transition:.2s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media(max-width:860px){.shell{grid-template-columns:1fr}.side{position:static;height:auto}.cols{grid-template-columns:1fr}.steps{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><i>关</i>制卡智审</div>
+    <nav class="nav">
+      <button class="on">实时辅助审核</button><button>历史批量审核</button><button>规则清单</button>
+      <button>风险名单</button><button>业务分析</button><button>设置</button>
+    </nav>
+    <div class="src"><b>数据源已连接</b>3294 条</div>
+  </aside>
+
+  <main>
+    <form class="bar" id="bar">
+      <select aria-label="业务类型"><option>新办</option><option>补办</option><option>注销</option><option>变更</option></select>
+      <input id="q" placeholder="输入申请单号" autocomplete="off" />
+      <button>审核</button>
+    </form>
+
+    <div class="cols">
+      <section class="card">
+        <div class="list-head">最近审核 <small id="cnt"></small></div>
+        <div class="list" id="list"></div>
+        <div class="pager"><span>‹ 上一页</span><span>1 / 5</span><span>下一页 ›</span></div>
+      </section>
+      <section class="card" id="detail"></section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const LV = {HIGH:'高风险', MID:'中风险', LOW:'低风险', NONE:'无明显风险', UNK:'待核验'};
+const DATA = [
+ {no:'XB20261201001', co:'武汉鑫达进出口贸易有限公司', st:'制卡中', at:'2026/12/1 09:30', lv:'HIGH', ver:'第 1 次',
+  verdict:'公司存在未移出的经营异常（高风险）；经办人关联 6 家企业（中风险）；操作员王五关联 3 家企业（低风险）。建议先核对公司经营状态。',
+  stages:[
+   {name:'经办人', lv:'MID', hits:[{id:'N-A03', t:'经办人 · 一人多企', d:'张三 同时办理 6 家企业', n:6, unit:'家', th:'中风险阈值 5'}], pass:2},
+   {name:'公司', lv:'HIGH', hits:[{id:'N-C08', t:'企业登记与经营司法风险', d:'发现 1 条未移出的经营异常记录', n:'1', unit:'条', th:'任一命中即高风险'}], pass:5},
+   {name:'操作员', lv:'LOW', people:[{n:'王五', c:'4201****56', lv:'LOW', hits:[{id:'N-O01', t:'操作员 · 一人多企', d:'关联 3 家企业', n:3, unit:'家', th:'低风险阈值 3'}], pass:5},{n:'孙七', c:'4201****90', lv:'NONE', hits:[], pass:7}]}
+  ]},
+ {no:'XB20261201002', co:'宜昌恒信物流有限公司', st:'受理中', at:'2026/12/1 10:12', lv:'MID', ver:'第 1 次',
+  verdict:'同一经营地址下关联 5 家企业（中风险），其余检查未发现异常。',
+  stages:[{name:'经办人', lv:'NONE', hits:[], pass:3},{name:'公司', lv:'MID', hits:[{id:'N-C02', t:'企业 · 同址多企', d:'同一园区关联 5 家企业', n:5, unit:'家', th:'中风险阈值 5'}], pass:5},{name:'操作员', lv:'NONE', people:[{n:'周八', c:'4205****11', lv:'NONE', hits:[], pass:7}]}]},
+ {no:'XB20261130017', co:'襄阳远航国际货运代理有限公司', st:'已处理', at:'2026/11/30 16:40', lv:'NONE', ver:'第 2 次',
+  verdict:'三个阶段均未发现明显风险。',
+  stages:[{name:'经办人', lv:'NONE', hits:[], pass:3},{name:'公司', lv:'NONE', hits:[], pass:6},{name:'操作员', lv:'NONE', people:[{n:'吴九', c:'4206****23', lv:'NONE', hits:[], pass:7}]}]},
+ {no:'XB20261129021', co:'黄石新亚报关服务有限公司', st:'已提交', at:'2026/11/29 11:05', lv:'UNK', ver:'第 1 次',
+  verdict:'部分资料尚未获取，暂不能定级，请补充核验后复核。',
+  stages:[{name:'经办人', lv:'NONE', hits:[], pass:3},{name:'公司', lv:'UNK', hits:[], pass:4, pending:'企查查核验未完成'},{name:'操作员', lv:'NONE', people:[{n:'郑十', c:'4202****08', lv:'NONE', hits:[], pass:7}]}]},
+];
+const $ = s => document.querySelector(s);
+let cur = 0, openStage = null, choice = null;
+
+function renderList(){
+  $('#cnt').textContent = '共 128 条';
+  $('#list').innerHTML = DATA.map((a,i)=>`<button class="row ${i===cur?'on':''}" data-i="${i}"><span class="dot d-${a.lv}"></span><span><b>${a.co}</b><small>${a.no} · ${a.at}</small></span></button>`).join('');
+}
+function hitHtml(h){
+  return `<div class="hit"><h4><small>${h.id}</small>${h.t}</h4><div class="meter"><b>${h.n}</b> <small style="display:inline">${h.unit}</small><small>${h.th}</small></div><p>${h.d}</p></div>`;
+}
+function stageBody(s){
+  if(s.people){
+    return s.people.map(p=>`<div class="who"><h5>${p.n}<small>${p.c}</small><span class="pill p-${p.lv}" style="padding:2px 9px;font-size:12px">${LV[p.lv]}</span></h5>${p.hits.map(hitHtml).join('')||'<div class="clean" style="padding:8px 0">未发现异常</div>'}</div>`).join('');
+  }
+  const body = s.hits.map(hitHtml).join('');
+  const note = s.pending ? `<div class="clean" style="color:var(--unk)">${s.pending}，不能据此认定无风险</div>` : (!s.hits.length ? '<div class="clean">未发现异常</div>' : '');
+  return body + note + (s.hits.length ? `<div class="fold">另有 ${s.pass} 项规则未命中</div>` : '');
+}
+function renderDetail(){
+  const a = DATA[cur];
+  if(openStage===null){ const k=a.stages.findIndex(s=>s.lv!=='NONE'); openStage = k<0?0:a.stages.reduce((m,s,i)=>['HIGH','MID','LOW','UNK'].indexOf(s.lv)>=0&&(m<0||['HIGH','MID','LOW','UNK'].indexOf(s.lv)<['HIGH','MID','LOW','UNK'].indexOf(a.stages[m].lv))?i:m,-1); }
+  const s = a.stages[openStage];
+  $('#detail').innerHTML = `
+    <div class="head"><div><h2>${a.co}</h2><div class="sub">${a.no}<i>·</i>${a.st}<i>·</i>申请 ${a.at}<i>·</i>${a.ver}审核</div></div>
+      <div style="display:flex;align-items:center;gap:10px"><span class="pill p-${a.lv}">${LV[a.lv]}</span><button class="ghost" id="rerun">重新审核</button></div></div>
+    <div class="verdict">${a.verdict}</div>
+    <div class="steps">${a.stages.map((x,i)=>`<button class="step ${i===openStage?'on':''}" data-s="${i}"><span>${x.name}</span><em class="e-${x.lv}">${LV[x.lv]}</em></button>`).join('')}</div>
+    <div class="body">${stageBody(s)}</div>
+    <div class="decide">
+      <span style="color:var(--sub);font-size:13px">人工结论</span>
+      <div class="seg" id="seg">${['无异常','低风险','中风险','高风险'].map(t=>`<button type="button" class="${choice===t?'on':''}" data-c="${t}">${t}</button>`).join('')}</div>
+      <input placeholder="备注（可选）" /><button class="save" id="save" ${choice?'':'disabled'}>保存</button>
+    </div>`;
+}
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),1800)}
+document.addEventListener('click',e=>{
+  const r=e.target.closest('.row'); if(r){cur=+r.dataset.i;openStage=null;choice=null;renderList();renderDetail();return}
+  const s=e.target.closest('.step'); if(s){openStage=+s.dataset.s;renderDetail();return}
+  const c=e.target.closest('[data-c]'); if(c){choice=c.dataset.c;renderDetail();return}
+  if(e.target.id==='save'){toast('人工结论已保存：'+choice);choice=null;renderDetail();return}
+  if(e.target.id==='rerun'){toast('已重新审核')}
+});
+$('#bar').addEventListener('submit',e=>{e.preventDefault();const v=$('#q').value.trim();const i=DATA.findIndex(a=>a.no===v);
+  if(i>=0){cur=i;openStage=null;choice=null;renderList();renderDetail()}else toast(v?'审核已提交（演示）':'请输入申请单号')});
+renderList(); renderDetail();
+</script>
+</body>
+</html>

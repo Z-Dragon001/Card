@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>风险名单 · 优化方案预览</title>
+<style>
+:root{--blue:#2f62d9;--blue-soft:#eaf2ff;--ink:#1d2939;--sub:#667085;--faint:#98a2b3;--line:#e8ecf2;--page:#f6f7f9;--red:#d64545;--red-bg:#fdeceb;--amber:#b06f22;--amber-bg:#fff3e4;--green:#2f8a5b}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;background:var(--page);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);height:100vh}
+.side{background:linear-gradient(168deg,#0e2d49,#071827);color:#fff;padding:22px 12px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;gap:10px;align-items:center;padding:0 8px 18px}.brand b{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#2f62d9}.brand small{display:block;opacity:.6;font-size:11px}
+.nav{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:none;color:#c9d6e4}.nav.on{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.main{padding:14px 18px;display:flex;flex-direction:column;min-width:0;min-height:0}
+.panel{flex:1;min-height:0;display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+
+/* row 1: tabs + global switch */
+.head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 18px 10px}
+.tabs{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:#e9edf2}
+.tab{padding:7px 16px;border:0;border-radius:8px;background:transparent;color:var(--sub);font-size:14px;font-weight:500}
+.tab em{margin-left:6px;font-style:normal;color:var(--faint);font-size:12px}
+.tab.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(16,42,67,.1)}
+.master{display:flex;align-items:center;gap:10px;color:var(--sub);font-size:13px}
+.master small{color:var(--faint);font-size:12px}
+.sw{position:relative;width:38px;height:22px;display:inline-block;flex:0 0 auto}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.sw span{position:absolute;inset:0;border-radius:999px;background:#d5dae2;transition:background .15s}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.sw input:checked+span{background:var(--blue)}.sw input:checked+span::after{transform:translateX(16px)}
+
+/* row 2: search / filter / actions */
+.tools{flex:0 0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 18px 12px}
+.search{flex:1 1 220px;max-width:300px;height:38px;padding:0 12px;border:1px solid #e1e7ef;border-radius:9px;background:#f6f8fb}
+.search:focus{outline:none;border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(51,102,214,.12)}
+.chips{display:flex;gap:6px}
+.chip{padding:6px 12px;border:1px solid #e1e7ef;border-radius:999px;background:#fff;color:var(--sub);font-size:12px}
+.chip.on{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:600}
+.stat{color:var(--faint);font-size:12.5px}.stat b{color:var(--sub);font-weight:600}
+.sp{flex:1}
+.btn{height:38px;padding:0 16px;border-radius:9px;border:1px solid #d9e0ea;background:#fff;font-size:13px;font-weight:600;color:#344054}
+.btn.pri{border-color:var(--blue);background:var(--blue);color:#fff}
+.btn.link{border:0;background:none;color:var(--faint);font-weight:500;padding:0 8px}.btn.link:hover{color:var(--blue)}
+.off-note{flex:0 0 auto;margin:0 18px 10px;padding:9px 14px;border-radius:9px;background:var(--amber-bg);color:var(--amber);font-size:12.5px}
+.off-note[hidden]{display:none}
+
+/* table */
+.wrap{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--line)}
+table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:860px}
+th{position:sticky;top:0;z-index:1;padding:11px 14px;background:#fafbfc;border-bottom:1px solid var(--line);color:var(--faint);font-size:12px;font-weight:600;text-align:left;white-space:nowrap}
+td{padding:13px 14px;border-bottom:1px solid #f0f2f6;vertical-align:middle;font-size:13px;color:#344054}
+tr:hover td{background:#fafcff}
+th:nth-child(1){width:20%}th:nth-child(2){width:10%}th:nth-child(3){width:20%}th:nth-child(5){width:70px}th:nth-child(6){width:100px}th:nth-child(7){width:110px}
+td.subj strong{font-weight:600;color:var(--ink);font-size:14px}
+.cat{display:inline-block;padding:1px 9px;border-radius:999px;background:#f1f3f6;color:var(--sub);font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:#475467}
+.reason{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;color:var(--sub)}
+.time{color:var(--faint);font-size:12.5px;white-space:nowrap}
+tr.off td.subj,tr.off td.cat-td,tr.off td.id-td,tr.off td.rs-td{opacity:.45}
+.act{display:flex;gap:4px;justify-content:flex-end;white-space:nowrap}
+.act button{border:0;background:none;padding:4px 8px;border-radius:7px;color:var(--sub);font-size:13px}
+.act button:hover{background:#f1f5fd;color:var(--blue)}
+.act .del:hover{background:var(--red-bg);color:var(--red)}
+th:last-child{text-align:right}
+
+/* empty */
+.empty{display:grid;place-items:center;text-align:center;padding:70px 20px;color:var(--faint)}
+.empty h3{margin:0 0 6px;color:var(--sub);font-size:16px;font-weight:600}
+.empty p{margin:0 0 16px}
+.empty .row{display:flex;gap:10px;justify-content:center}
+
+/* footer */
+.foot{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
+.foot a{color:var(--blue);text-decoration:none;cursor:pointer}
+
+/* dialog */
+dialog{border:1px solid #dce5ef;border-radius:16px;padding:0;width:460px;max-width:calc(100vw - 32px);box-shadow:0 24px 90px rgba(20,43,77,.22)}
+dialog::backdrop{background:rgba(16,24,40,.35)}
+.dh{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 4px}
+.dh h2{margin:0;font-size:17px}
+.dh button{border:0;background:none;font-size:22px;color:var(--faint)}
+.df{display:grid;gap:14px;padding:12px 20px 4px}
+.df label{display:grid;gap:6px;color:var(--sub);font-size:12.5px}
+.df label b{color:var(--red);font-weight:400;margin-left:2px}
+.df input[type=text],.df textarea{width:100%;padding:9px 12px;border:1px solid #e1e7ef;border-radius:9px;background:#f6f8fb;font-size:13.5px;color:var(--ink)}
+.df input:focus,.df textarea:focus{outline:none;border-color:var(--blue);background:#fff;box-shadow:0 0 0 3px rgba(51,102,214,.12)}
+.df .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.df .inline{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:13px}
+.err{min-height:18px;padding:0 20px;color:var(--red);font-size:12.5px}
+.da{display:flex;justify-content:flex-end;gap:10px;padding:8px 20px 18px}
+.da .btn{height:36px}
+.toast{position:fixed;left:50%;top:22px;transform:translateX(-50%);padding:10px 18px;background:#102a43;color:#fff;border-radius:10px;font-size:13px;z-index:99}
+.tag{position:fixed;right:14px;bottom:12px;padding:6px 12px;border-radius:8px;background:#102a43;color:#fff;font-size:12px;opacity:.9}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><b>关</b><div><strong>制卡智审</strong><small>辅助审核工作台</small></div></div>
+    <button class="nav">实时辅助审核</button><button class="nav">历史批量审核</button><button class="nav">规则清单</button><button class="nav on">风险名单</button><button class="nav">业务分析</button><button class="nav">设置</button>
+  </aside>
+  <main class="main">
+    <section class="panel">
+      <div class="head">
+        <div class="tabs" id="tabs"></div>
+        <label class="master"><span id="mstate"></span><span class="sw"><input type="checkbox" id="master" aria-label="名单整体启用"/><span></span></span></label>
+      </div>
+      <div class="tools">
+        <input class="search" id="q" type="search" placeholder="搜索名称、证件号或原因" aria-label="搜索风险名单" />
+        <div class="chips" id="chips"><button class="chip on" data-f="all">全部</button><button class="chip" data-f="on">启用中</button><button class="chip" data-f="off">已停用</button></div>
+        <span class="stat" id="stat"></span>
+        <span class="sp"></span>
+        <button class="btn link" id="tpl">下载模板</button>
+        <button class="btn" id="upload">上传名单文件</button>
+        <button class="btn pri" id="add">＋ 添加</button>
+      </div>
+      <div class="off-note" id="offnote" hidden>该名单整体已停用，目前不会参与审核；重新打开右上角开关后生效。</div>
+      <div class="wrap" id="wrap"></div>
+      <div class="foot">整体开关与单条开关同时开启后生效，命中标为高风险。<a id="tpl2">下载导入模板</a></div>
+    </section>
+  </main>
+</div>
+<dialog id="dlg"><form id="form" method="dialog">
+  <div class="dh"><h2 id="dtitle">添加名单</h2><button type="button" id="dclose" aria-label="关闭">×</button></div>
+  <div class="df">
+    <label>名单主体<input type="text" id="fSubject" placeholder="人员姓名、公司名称或完整地区"/></label>
+    <div class="two"><label>分类<input type="text" id="fCategory" placeholder="可选，如经办人、法人"/></label><label><span id="idLabel">识别号</span><input type="text" id="fId"/></label></div>
+    <label>纳入原因<textarea id="fReason" rows="3" placeholder="说明核查原因"></textarea></label>
+    <label class="inline"><span class="sw"><input type="checkbox" id="fOn" checked/><span></span></span>启用此记录</label>
+  </div>
+  <div class="err" id="ferr"></div>
+  <div class="da"><button type="button" class="btn" id="dcancel">取消</button><button type="submit" class="btn pri">保存</button></div>
+</form></dialog>
+<dialog id="cdlg"><div class="dh"><h2>删除名单记录</h2></div><div class="df"><p id="cmsg" style="margin:0;color:var(--sub);line-height:1.7"></p></div><div class="da"><button class="btn" id="cno">取消</button><button class="btn pri" id="cyes" style="background:var(--red);border-color:var(--red)">删除</button></div></dialog>
+<div class="tag">优化方案预览 · 模拟数据，未改动项目文件</div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const META={USER:{label:'用户黑名单',id:'证件号（支持护照）'},REGION:{label:'地区黑名单',id:'地区编码（可选）'},COMPANY:{label:'公司黑名单',id:'统一社会信用代码'}};
+let n=0;const E=(subject,category,identifier,reason,enabled,t)=>({id:'r'+(++n),subject,category,identifier,reason,enabled,updated_at:t});
+const DB={
+ USER:{enabled:true,items:[
+  E('张国伟','经办人','420102********0517','因虚假申报被列入重点监管名单',true,'2026-12-04T13:49:00'),
+  E('李明辉','法人','420502********1234','多家企业关联，涉嫌冒用他人身份办理',true,'2026-12-04T11:20:00'),
+  E('王建国','操作员','420502********2216','',true,'2026-12-03T16:42:00'),
+  E('陈海涛','法人','420102********7731','历史违规记录，经核实后纳入名单，需在办理时重点核查授权材料以及证件真实性',false,'2026-12-02T09:15:00'),
+  E('赵国强','经办人','E12345678','护照号码，境外人员代办',true,'2026-12-01T18:05:00'),
+  E('孙悦','操作员','420502********3301','',true,'2026-11-28T10:30:00'),
+  E('周婷','经办人','420502********9908','同一手机号关联多名经办人',true,'2026-11-25T15:12:00'),
+  E('吴强','法人','420102********4415','',true,'2026-11-20T09:40:00'),
+  E('郑浩','操作员','420502********6620','黑名单移送线索',false,'2026-11-18T14:08:00'),
+ ]},
+ COMPANY:{enabled:true,items:[
+  E('当阳市绿鑫柑桔专业合作社','','92420582MA4XXXXXX1','因虚假申报被列入重点监管企业名单',true,'2026-12-04T10:02:00'),
+  E('秭归卓橙贸易服务有限公司','','91420527MA7XXXXXX3','多次提交异常申请',true,'2026-12-02T17:30:00'),
+  E('宜昌澜海商贸有限公司','','91420500MA7XXXXXX8','',false,'2026-11-29T09:21:00'),
+ ]},
+ REGION:{enabled:false,items:[]},
+};
+let kind='USER',flt='all',editing='',delId='';
+const sh=t=>{const d=new Date(t);const p=x=>String(x).padStart(2,'0');return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`};
+function view(){const q=$('#q').value.trim().toLowerCase();const cur=DB[kind];
+  return cur.items.filter(r=>(flt==='all'||(flt==='on')===r.enabled)&&(!q||Object.values(r).join(' ').toLowerCase().includes(q)))}
+function render(){
+  $('#tabs').innerHTML=Object.entries(META).map(([k,m])=>`<button class="tab ${k===kind?'on':''}" data-k="${k}">${m.label}<em>${DB[k].items.length}</em></button>`).join('');
+  const cur=DB[kind],rows=view(),act=cur.items.filter(r=>r.enabled).length;
+  $('#master').checked=cur.enabled;$('#mstate').textContent=cur.enabled?'名单已启用':'名单已停用';
+  $('#offnote').hidden=cur.enabled;
+  $('#stat').innerHTML=`共 <b>${cur.items.length}</b> 条 · 启用 <b>${act}</b> 条`;
+  if(!cur.items.length){$('#wrap').innerHTML=`<div class="empty"><div><h3>${META[kind].label}还是空的</h3><p>可以逐条添加，也可以下载模板填好后一次性上传。</p><div class="row"><button class="btn" data-a="upload">上传名单文件</button><button class="btn pri" data-a="add">＋ 添加一条</button></div></div></div>`;return}
+  if(!rows.length){$('#wrap').innerHTML='<div class="empty"><div><h3>没有符合条件的记录</h3><p>换个关键词或筛选条件试试。</p></div></div>';return}
+  $('#wrap').innerHTML=`<table><thead><tr><th>名单主体</th><th>分类</th><th>${META[kind].id}</th><th>纳入原因</th><th>启用</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${rows.map(r=>`<tr class="${r.enabled?'':'off'}"><td class="subj"><strong>${esc(r.subject)}</strong></td><td class="cat-td">${r.category?`<span class="cat">${esc(r.category)}</span>`:'<span class="time">—</span>'}</td><td class="id-td mono">${esc(r.identifier||'—')}</td><td class="rs-td"><div class="reason" title="${esc(r.reason)}">${esc(r.reason||'—')}</div></td><td><label class="sw"><input type="checkbox" data-t="${r.id}" ${r.enabled?'checked':''} aria-label="启用${esc(r.subject)}"/><span></span></label></td><td class="time">${sh(r.updated_at)}</td><td><div class="act"><button data-e="${r.id}">编辑</button><button class="del" data-d="${r.id}">删除</button></div></td></tr>`).join('')}</tbody></table>`;
+}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),1700)}
+function open(row){editing=row?.id||'';$('#dtitle').textContent=`${row?'编辑':'添加'}${META[kind].label}`;
+  $('#fSubject').value=row?.subject||'';$('#fCategory').value=row?.category||'';$('#fId').value=row?.identifier||'';$('#fId').placeholder=META[kind].id;
+  $('#idLabel').innerHTML=META[kind].id+(kind==='REGION'?'':'<b>*</b>');$('#fReason').value=row?.reason||'';$('#fOn').checked=row?row.enabled:true;$('#ferr').textContent='';$('#dlg').showModal();$('#fSubject').focus()}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){kind=b.dataset.k;flt='all';$('#q').value='';document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c.dataset.f==='all'));render()}});
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;flt=b.dataset.f;document.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===b));render()});
+$('#q').addEventListener('input',render);
+$('#master').addEventListener('change',e=>{DB[kind].enabled=e.target.checked;toast(e.target.checked?'名单已启用':'名单已停用');render()});
+$('#wrap').addEventListener('change',e=>{const t=e.target.closest('[data-t]');if(t){DB[kind].items.find(r=>r.id===t.dataset.t).enabled=t.checked;render()}});
+$('#wrap').addEventListener('click',e=>{
+  const ed=e.target.closest('[data-e]');if(ed)return open(DB[kind].items.find(r=>r.id===ed.dataset.e));
+  const dl=e.target.closest('[data-d]');if(dl){delId=dl.dataset.d;const r=DB[kind].items.find(x=>x.id===delId);$('#cmsg').textContent=`确定删除「${r.subject}」吗？删除后该记录将不再参与审核。`;return $('#cdlg').showModal()}
+  const a=e.target.closest('[data-a]');if(a)a.dataset.a==='add'?open():$('#upload').click()});
+$('#add').onclick=()=>open();
+$('#upload').onclick=()=>toast('预览：选择文件后会整体校验，合并重复记录并提示结果');
+$('#tpl').onclick=$('#tpl2').onclick=()=>toast('预览：下载 '+META[kind].label+' 导入模板');
+$('#dclose').onclick=$('#dcancel').onclick=()=>$('#dlg').close();
+$('#cno').onclick=()=>$('#cdlg').close();
+$('#cyes').onclick=()=>{DB[kind].items=DB[kind].items.filter(r=>r.id!==delId);$('#cdlg').close();toast('已删除');render()};
+$('#form').addEventListener('submit',e=>{e.preventDefault();
+  const v={subject:$('#fSubject').value.trim(),category:$('#fCategory').value.trim(),identifier:$('#fId').value.trim(),reason:$('#fReason').value.trim(),enabled:$('#fOn').checked};
+  if(!v.subject)return $('#ferr').textContent='请填写名单主体';
+  if(kind!=='REGION'&&!v.identifier)return $('#ferr').textContent='请填写'+META[kind].id;
+  if(v.identifier&&DB[kind].items.some(r=>r.identifier===v.identifier&&r.id!==editing))return $('#ferr').textContent='该识别号已在名单中';
+  const now=new Date().toISOString();
+  if(editing)Object.assign(DB[kind].items.find(r=>r.id===editing),v,{updated_at:now});else DB[kind].items.unshift({id:'r'+(++n),...v,updated_at:now});
+  $('#dlg').close();toast('名单已保存');render()});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>业务分析页 · 优化样板</title>
+<style>
+:root{--navy:#102a43;--blue:#175cd3;--soft:#eaf2ff;--muted:#687588;--line:#dce3ec;--red:#d92d20;--amber:#d98b23;--green:#0b9488;--bg:#f4f7fb;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--navy);font:13px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:var(--muted);margin:0 0 18px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 5px 20px rgba(16,42,67,.04)}
+.head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #edf1f6}
+.head h2{font-size:14px;margin:0}.head p{margin:0;color:var(--muted);font-size:11px}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--blue);font-size:11px;font-weight:700}
+.tag.warn{background:#fff4e0;color:#a35f00}.tag.red{background:#fee4e2;color:var(--red)}
+/* annotation */
+.note{position:relative}
+.n{position:absolute;top:-10px;left:-10px;width:24px;height:24px;border-radius:50%;background:#f04438;color:#fff;font-weight:800;display:grid;place-items:center;z-index:5;box-shadow:0 2px 6px rgba(240,68,56,.4)}
+/* filter bar */
+.filters{display:flex;gap:10px;align-items:center;padding:12px 16px;margin-bottom:14px;flex-wrap:wrap}
+.chip{padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;color:var(--muted)}
+.chip.on{background:var(--soft);border-color:#b9d1f5;color:var(--blue);font-weight:700}
+.scope{margin-left:auto;color:var(--muted);font-size:12px}
+/* kpi */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:14px}
+.kpi{padding:16px 18px}.kpi span{color:var(--muted);font-size:12px}
+.kpi b{display:block;font-size:30px;letter-spacing:-.03em;margin:2px 0}
+.up{color:var(--green);font-size:12px;font-weight:700}.down{color:var(--red);font-size:12px;font-weight:700}
+.kpi small{color:var(--muted);font-size:11px;display:block;margin-top:4px}
+.bar{height:6px;border-radius:4px;background:#edf1f6;overflow:hidden;margin-top:8px;display:flex}
+.bar i{display:block;height:100%}
+.split{display:flex;gap:8px;margin-top:10px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.split em{font-style:normal;color:var(--navy);font-weight:700}
+/* coverage */
+.cover{display:flex;align-items:center;gap:14px;padding:12px 16px;margin-bottom:14px;border-left:4px solid var(--amber);background:#fffaf0}
+.cover .meter{flex:0 0 220px}.cover small{color:var(--muted)}
+/* grid */
+.grid{display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin-bottom:14px}
+.body{padding:16px 18px}
+.tabs{display:flex;gap:4px}.tabs .chip{padding:5px 10px}
+svg text{font-size:10px;fill:#76869c}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);padding:0 18px 14px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid #f0f3f7}tr:hover td{background:#f7faff;cursor:pointer}
+.hbar{height:6px;background:#edf1f6;border-radius:3px;width:100%}.hbar i{display:block;height:100%;background:var(--blue);border-radius:3px}
+/* findings */
+.find{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+.f{padding:14px 16px;border-radius:12px;border:1px solid var(--line);background:#fff}
+.f.r{border-left:4px solid var(--red)}.f.a{border-left:4px solid var(--amber)}.f.g{border-left:4px solid var(--green)}
+.f b{display:block;margin-bottom:2px}.f small{color:var(--muted)}
+.stale{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fff4e0;color:#8a5200;border-radius:10px;margin:14px 18px 0}
+.btn{padding:6px 12px;border-radius:8px;border:1px solid var(--blue);background:var(--blue);color:#fff;font-size:12px;font-weight:700}
+.btn.s{background:#fff;color:var(--blue)}
+.prose{padding:14px 18px;color:#334a63}
+/* legend panel */
+.legendbox{margin-top:28px;padding:18px 22px}
+.legendbox h2{margin:0 0 10px;font-size:15px}
+.legendbox ol{margin:0;padding-left:22px;display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}
+.legendbox li b{color:#d92d20}
+.old{margin-top:26px}
+.oldtitle{font-size:15px;font-weight:700;margin:0 0 10px}
+.oldframe{opacity:.92;filter:grayscale(.15)}
+.mini{padding:12px 14px}
+.mini .four{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;margin-top:6px}
+.mini .four b{display:block;font-size:20px;color:#263e5a}.mini .four span{font-size:10px;color:var(--muted)}
+.mini h3{margin:0;font-size:12px}
+</style></head><body><div class="wrap">
+
+<h1>业务分析页 · 优化样板 <span class="tag">仅为示意，数据为虚构</span></h1>
+<p class="sub">上半部分是建议的新版布局，红色编号对应下方说明；页面最底部是现有版本的结构对照。</p>
+
+<!-- 1 global filter -->
+<div class="panel filters note"><div class="n">1</div>
+  <span class="chip on">近 30 天</span><span class="chip">近 7 天</span><span class="chip">本月</span><span class="chip">上月</span><span class="chip">自定义 2026-11-05 ~ 12-04</span>
+  <span class="chip">业务类型：全部 ▾</span><span class="chip">地区：湖北省 ▾</span>
+  <span class="scope">当前统计范围：2026-11-05 至 2026-12-04 · 全部业务 · 所有模块同步</span>
+</div>
+
+<!-- 2 findings -->
+<div class="find note"><div class="n">2</div>
+  <div class="f r"><b>补办高风险占比升至 6.8%</b><small>较上一周期 +2.1 个百分点，集中在武汉市洪山区、江岸区。</small></div>
+  <div class="f a"><b>仍有 312 单未审核</b><small>占申请量 18.5%，高风险数据偏低可能只是尚未覆盖。</small></div>
+  <div class="f g"><b>新办处理率 92.4%</b><small>环比提升 3.2 个百分点，平均处理时长缩短至 1.8 天。</small></div>
+</div>
+
+<!-- 3 coverage next to risk -->
+<div class="panel cover note"><div class="n">3</div>
+  <div><b>审核覆盖率 81.5%</b><br><small>已审核 1,372 / 1,684 · 人工复核 96 · 有未核验项 41</small></div>
+  <div class="meter"><div class="bar" style="height:10px"><i style="width:81.5%;background:var(--green)"></i><i style="width:2.4%;background:var(--amber)"></i></div></div>
+  <span class="tag warn">未审核不视为无风险</span><button class="btn s" style="margin-left:auto">查看未审核清单</button>
+</div>
+
+<!-- 4 KPI -->
+<div class="kpis note"><div class="n">4</div>
+  <div class="panel kpi"><span>申请总量</span><b>1,684</b><span class="up">▲ 8.3%</span> <span style="color:var(--muted)">较上一周期</span>
+    <div class="bar"><i style="width:58%;background:#175cd3"></i><i style="width:22%;background:#0b9488"></i><i style="width:12%;background:#d98b23"></i><i style="width:8%;background:#8b62c7"></i></div>
+    <div class="split"><span>新办 <em>976</em></span><span>补办 <em>371</em></span><span>变更 <em>202</em></span><span>注销 <em>135</em></span></div></div>
+  <div class="panel kpi"><span>已处理率 <small style="display:inline">（已处理 / 申请量）</small></span><b>89.7%</b><span class="up">▲ 3.2pt</span>
+    <small>统一口径：仅统计“已处理”，制卡中单列</small><div class="bar"><i style="width:89.7%;background:var(--blue)"></i></div></div>
+  <div class="panel kpi"><span>高风险提醒</span><b style="color:var(--red)">57</b><span class="down">▲ 2.1pt 占比</span>
+    <small>占已审核 4.2% · 点击查看申请单</small><div class="bar"><i style="width:4.2%;background:var(--red)"></i></div></div>
+  <div class="panel kpi"><span>平均每日申请</span><b>56.1</b><span class="down">▼ 1.4%</span><small>含零申请日</small>
+    <div class="bar"><i style="width:70%;background:#9db8e8"></i></div></div>
+</div>
+
+<!-- 5 main chart -->
+<div class="grid">
+  <div class="panel note"><div class="n">5</div>
+    <div class="head"><div><h2>业务趋势 <span class="tag">范围：近 30 天</span></h2><p>柱：申请量 · 折线：已处理率</p></div>
+      <div class="tabs"><span class="chip">日</span><span class="chip on">周</span><span class="chip">月</span><span style="width:10px"></span><span class="chip on">按时间</span><span class="chip">按地区</span><span class="chip">按行业</span></div></div>
+    <div class="body"><svg viewBox="0 0 640 250" width="100%">
+      <g stroke="#e8edf3"><line x1="40" x2="630" y1="20" y2="20"/><line x1="40" x2="630" y1="75" y2="75"/><line x1="40" x2="630" y1="130" y2="130"/><line x1="40" x2="630" y1="185" y2="185"/><line x1="40" x2="630" y1="210" y2="210" stroke="#ccd5e0"/></g>
+      <text x="32" y="24" text-anchor="end">450</text><text x="32" y="79" text-anchor="end">300</text><text x="32" y="134" text-anchor="end">150</text><text x="32" y="214" text-anchor="end">0</text>
+      <g fill="#175cd3"><rect x="62" y="110" width="34" height="100" rx="3"/><rect x="152" y="84" width="34" height="126" rx="3"/><rect x="242" y="64" width="34" height="146" rx="3"/><rect x="332" y="52" width="34" height="158" rx="3"/><rect x="422" y="36" width="34" height="174" rx="3"/><rect x="512" y="22" width="34" height="188" rx="3"/></g>
+      <polyline fill="none" stroke="#d98b23" stroke-width="2.5" points="79,60 169,55 259,48 349,40 439,34 529,26"/>
+      <g fill="#d98b23"><circle cx="79" cy="60" r="3.5"/><circle cx="169" cy="55" r="3.5"/><circle cx="259" cy="48" r="3.5"/><circle cx="349" cy="40" r="3.5"/><circle cx="439" cy="34" r="3.5"/><circle cx="529" cy="26" r="3.5"/></g>
+      <g text-anchor="middle"><text x="79" y="228">11/03周</text><text x="169" y="228">11/10周</text><text x="259" y="228">11/17周</text><text x="349" y="228">11/24周</text><text x="439" y="228">12/01周</text><text x="529" y="228">本周</text></g>
+      <g><rect x="372" y="14" width="150" height="52" rx="8" fill="#102a43"/><text x="384" y="34" style="fill:#fff;font-size:11px;font-weight:700">11/24 周</text><text x="384" y="50" style="fill:#cfe0f7">申请 298 · 已处理 91.2%</text><text x="384" y="62" style="fill:#cfe0f7">高风险 14 · 点击下钻</text></g>
+    </svg></div>
+    <div class="legend"><span><i style="background:#175cd3"></i>申请量</span><span><i style="background:#d98b23"></i>已处理率（右轴）</span><span>悬停提示层可点击</span></div>
+  </div>
+
+  <div class="panel note"><div class="n">6</div>
+    <div class="head"><div><h2>地区 Top 5 <span class="tag">范围：近 30 天</span></h2><p>点击一行，联动地图与申请单列表</p></div></div>
+    <div class="body" style="padding-top:6px"><table>
+      <tr><th>地区</th><th style="width:38%">申请量</th><th>高风险</th></tr>
+      <tr><td>武汉市洪山区</td><td><div class="hbar"><i style="width:100%"></i></div></td><td><span class="tag red">9</span></td></tr>
+      <tr><td>武汉市江岸区</td><td><div class="hbar"><i style="width:84%"></i></div></td><td><span class="tag red">7</span></td></tr>
+      <tr><td>襄阳市襄城区</td><td><div class="hbar"><i style="width:63%"></i></div></td><td>3</td></tr>
+      <tr><td>宜昌市西陵区</td><td><div class="hbar"><i style="width:55%"></i></div></td><td>2</td></tr>
+      <tr><td>荆州市沙市区</td><td><div class="hbar"><i style="width:41%"></i></div></td><td>2</td></tr>
+    </table><p style="color:var(--muted);font-size:11px;margin:10px 0 0">地区待识别 23 单 · 其他省份 11 单　<a style="color:var(--blue)">查看完整地图 →</a></p></div>
+  </div>
+</div>
+
+<!-- 7 industry warning -->
+<div class="panel note" style="margin-bottom:14px"><div class="n">7</div>
+  <div class="head"><div><h2>行业分析 <span class="tag warn">数据覆盖不足</span></h2><p>按国标行业门类 · 范围：近 30 天</p></div><button class="btn s">批量补齐行业资料</button></div>
+  <div style="display:flex;gap:12px;align-items:center;padding:10px 18px;background:#fffaf0;color:#8a5200;border-bottom:1px solid #f1e3c4">⚠ 行业已识别仅 62.3%，近四成申请的行业未知，下表占比仅供参考。</div>
+  <div class="body"><table><tr><th>行业门类</th><th style="width:40%">申请量 / 占比</th><th>企业数</th><th>已处理</th></tr>
+    <tr><td>批发和零售业</td><td><div class="hbar"><i style="width:100%"></i></div></td><td>212</td><td>198</td></tr>
+    <tr><td>制造业</td><td><div class="hbar"><i style="width:68%"></i></div></td><td>140</td><td>131</td></tr>
+    <tr><td style="color:var(--amber)">行业待补齐</td><td><div class="hbar"><i style="width:60%;background:#e7b768"></i></div></td><td>—</td><td>—</td></tr></table></div>
+</div>
+
+<!-- 8 summary -->
+<div class="panel note"><div class="n">8</div>
+  <div class="head"><div><h2>智能统计摘要</h2><p>报告对应范围：2026-10-05 至 11-04 · 全部业务</p></div><div style="display:flex;gap:8px"><button class="btn s">历史报告 ▾</button><button class="btn s">下载 PDF</button><button class="btn">重新生成</button></div></div>
+  <div class="stale">⏱ 统计范围已变化，当前摘要对应的是上一个范围，请重新生成。</div>
+  <div class="prose"><b>结论：</b>申请量稳定增长，处理效率提升，风险集中于补办业务。<br><b>证据：</b>补办高风险占比 6.8%，洪山、江岸合计占高风险 28%。<br><b>建议关注：</b>优先清理 312 单未审核申请；补齐行业资料后再评估行业风险。</div>
+</div>
+
+<!-- explanation -->
+<div class="panel legendbox note"><h2>编号说明（对应现有页面的问题）</h2>
+<ol>
+<li><b>1</b> 筛选提升为页面顶部全局条件，增加日期预设，并标明当前范围。<em style="color:var(--muted)">解决：筛选只在趋势面板，却影响全页。</em></li>
+<li><b>2</b> “关键发现”上移，3 条结论一眼可见。<em style="color:var(--muted)">解决：摘要藏在最底部、需手动生成。</em></li>
+<li><b>3</b> 审核覆盖率做成醒目进度条，紧邻风险指标。<em style="color:var(--muted)">解决：覆盖率只是小灰字，却决定风险数能否采信。</em></li>
+<li><b>4</b> KPI 精简为 4 个核心指标，带环比，业务分项折叠为占比条。<em style="color:var(--muted)">解决：16 个数字加 4 个环形图，没有重点。</em></li>
+<li><b>5</b> 趋势图增加日/周/月粒度、处理率折线、自定义提示层。<em style="color:var(--muted)">解决：仅按月聚合，提示依赖浏览器原生。</em></li>
+<li><b>6</b> 地区先给 Top 5 排行，点击联动，完整地图放二级入口。<em style="color:var(--muted)">解决：地图点击无下钻，列表无排序。</em></li>
+<li><b>7</b> 行业覆盖率低时出现警示条和补齐入口。<em style="color:var(--muted)">解决：待补齐占比高时结论可信度未提示。</em></li>
+<li><b>8</b> 摘要标注对应范围，范围变化后提示“已过期”，支持历史报告。<em style="color:var(--muted)">解决：改筛选后旧报告正文仍留在页面上。</em></li>
+</ol></div>
+
+<!-- old structure -->
+<div class="old">
+<p class="oldtitle">对照：现有页面结构（简化示意）</p>
+<div class="oldframe">
+  <div class="kpis" style="margin-bottom:10px">
+    <div class="panel mini"><h3>业务申请量</h3><div class="four"><div><b>976</b><span>新办</span></div><div><b>371</b><span>补办</span></div><div><b>202</b><span>变更</span></div><div><b>135</b><span>注销</span></div></div></div>
+    <div class="panel mini"><h3>已处理申请占比</h3><div class="four"><div><b>93%</b><span>新办</span></div><div><b>88%</b><span>补办</span></div><div><b>85%</b><span>变更</span></div><div><b>91%</b><span>注销</span></div></div></div>
+    <div class="panel mini"><h3>高风险提醒</h3><div class="four"><div><b>31</b><span>新办</span></div><div><b>18</b><span>补办</span></div><div><b>5</b><span>变更</span></div><div><b>3</b><span>注销</span></div></div></div>
+    <div class="panel mini"><h3>平均每日申请</h3><div class="four"><div><b>32.5</b><span>新办</span></div><div><b>12.4</b><span>补办</span></div><div><b>6.7</b><span>变更</span></div><div><b>4.5</b><span>注销</span></div></div></div>
+  </div>
+  <div class="panel" style="padding:8px 14px;margin-bottom:10px;color:var(--muted);font-size:11px">已审核 1372 / 1684　未审核 312　有未核验项 41　（小号灰字）</div>
+  <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:10px;margin-bottom:10px">
+    <div class="panel"><div class="head"><h2>业务趋势</h2><div class="tabs"><span class="chip on">按时间</span><span class="chip">按地区</span><span class="chip">按行业</span></div></div>
+      <div style="padding:10px 14px;display:flex;gap:8px"><span class="chip">全部业务</span><span class="chip">开始日期</span><span class="chip">结束日期</span><span class="chip">查询</span></div>
+      <div style="height:90px;display:grid;place-items:center;color:var(--muted)">仅按月聚合的柱状图 / 地图 / 行业表</div></div>
+    <div class="panel"><div class="head"><h2>业务构成</h2></div><div style="height:130px;display:grid;place-items:center;color:var(--muted)">环形图（与第一张卡内容重复）</div></div>
+  </div>
+  <div class="panel"><div class="head"><h2>智能统计摘要</h2><span class="chip">生成分析摘要</span></div><div style="padding:12px 18px;color:var(--muted)">位于页面最底部，需手动点击生成</div></div>
+</div></div>
+
+</div></body></html>

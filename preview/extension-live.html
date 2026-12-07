@@ -1,0 +1,675 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>悬浮窗（真实插件文件）预览</title>
+<style>body{margin:0;font-family:"Microsoft YaHei UI",Arial,sans-serif;background:#eef1f5;height:100vh;overflow:hidden}.t{height:58px;background:#1d5fa8;color:#fff;display:flex;align-items:center;padding:0 24px;font-size:18px;font-weight:700}.c{margin:22px 24px;height:120px;background:#fff;border:1px solid #e1e6ed;border-radius:6px}</style>
+<style>#card-audit-extension-root, #card-audit-extension-root * { box-sizing: border-box; }
+#card-audit-extension-root { position: fixed !important; right: 22px !important; bottom: 20px !important; z-index: 2147483647 !important; color: #15263a !important; font-family: "Microsoft YaHei UI", "PingFang SC", Arial, sans-serif !important; font-size: 13px !important; line-height: 1.5 !important; transform: translate3d(var(--card-audit-offset-x, 0), var(--card-audit-offset-y, 0), 0) !important; will-change: transform !important; }
+#card-audit-extension-root button, #card-audit-extension-root input { font: inherit !important; }
+.card-audit-launcher { min-width: 128px !important; height: 54px !important; display: flex !important; gap: 9px !important; align-items: center !important; justify-content: center !important; padding: 0 16px 0 9px !important; border: 1px solid rgba(255,255,255,.35) !important; border-radius: 999px !important; color: #fff !important; background: linear-gradient(145deg,#1764d8,#0b3d86) !important; box-shadow: 0 14px 38px rgba(8,48,108,.35) !important; cursor: grab !important; touch-action: none !important; }
+.card-audit-launcher b { width: 36px !important; height: 36px !important; display: grid !important; place-items: center !important; border-radius: 50% !important; color: #1553a5 !important; background: #fff !important; font-size: 17px !important; }
+.card-audit-launcher span { color: #fff !important; font-weight: 800 !important; }
+.card-audit-panel { position: absolute !important; right: 0 !important; bottom: 66px !important; width: min(400px, calc(100vw - 28px)) !important; height: min(640px, calc(100vh - 106px)) !important; display: grid !important; grid-template-rows: auto auto minmax(160px,1fr) auto auto !important; overflow: hidden !important; border: 1px solid #c8d6e6 !important; border-radius: 18px !important; background: #fff !important; box-shadow: 0 24px 72px rgba(8,34,67,.3) !important; opacity: 0 !important; visibility: hidden !important; transform: translateY(14px) scale(.97) !important; transform-origin: right bottom !important; pointer-events: none !important; transition: .18s ease !important; }
+.card-audit-panel.needs-auth { grid-template-rows: auto minmax(0,1fr) !important; }
+.card-audit-panel.needs-auth .card-audit-types, .card-audit-panel.needs-auth .card-audit-messages, .card-audit-panel.needs-auth .card-audit-form, .card-audit-panel.needs-auth .card-audit-note { display: none !important; }
+.card-audit-panel.open { opacity: 1 !important; visibility: visible !important; transform: translateY(0) scale(1) !important; pointer-events: auto !important; }
+.card-audit-header { min-height: 70px !important; display: grid !important; grid-template-columns: 42px minmax(0,1fr) auto 34px !important; gap: 10px !important; align-items: center !important; padding: 12px 14px !important; color: #fff !important; background: linear-gradient(120deg,#0b3156,#125a94) !important; cursor: grab !important; touch-action: none !important; user-select: none !important; }
+#card-audit-extension-root.dragging .card-audit-header, #card-audit-extension-root.dragging .card-audit-launcher { cursor: grabbing !important; }
+.card-audit-avatar { width: 40px !important; height: 40px !important; display: grid !important; place-items: center !important; border-radius: 13px !important; color: #155593 !important; background: #fff !important; font-size: 17px !important; font-weight: 900 !important; }
+.card-audit-header strong, .card-audit-header small { display: block !important; }
+.card-audit-header strong { color: #fff !important; font-size: 14px !important; }
+.card-audit-header small { margin-top: 3px !important; color: #bddaf1 !important; font-size: 10px !important; }
+.card-audit-header small i { width: 7px !important; height: 7px !important; display: inline-block !important; margin-right: 5px !important; border-radius: 50% !important; background: #efbd42 !important; }
+.card-audit-header small.online i { background: #55d495 !important; }
+.card-audit-header small.offline i { background: #ff776c !important; }
+.card-audit-close { width: 32px !important; height: 32px !important; padding: 0 !important; border: 0 !important; border-radius: 9px !important; color: #d7e9f8 !important; background: rgba(255,255,255,.09) !important; font-size: 22px !important; cursor: pointer !important; }
+.card-audit-signout { padding: 5px 7px !important; border: 1px solid rgba(215,233,248,.25) !important; border-radius: 6px !important; color: #d7e9f8 !important; background: transparent !important; font-size: 9px !important; cursor: pointer !important; }
+.card-audit-panel.needs-auth .card-audit-signout { display: none !important; }
+.card-audit-login { display: none !important; flex-direction: column !important; justify-content: center !important; overflow-y: auto !important; padding: 22px 26px !important; background: #fff !important; }
+.card-audit-panel.needs-auth .card-audit-login { display: flex !important; }
+.card-audit-login-mark { width: 32px !important; height: 32px !important; display: grid !important; place-items: center !important; margin-bottom: 11px !important; border: 1px solid #d4e3f3 !important; border-radius: 8px !important; color: #155593 !important; background: #eef5fd !important; font-size: 15px !important; font-weight: 800 !important; }
+.card-audit-login h3 { margin: 0 !important; color: #172c46 !important; font-size: 18px !important; }
+.card-audit-login > p:not(.card-audit-login-feedback) { margin: 5px 0 17px !important; color: #78869a !important; font-size: 10px !important; }
+.card-audit-login label { margin: 0 0 6px !important; color: #465c73 !important; font-size: 10px !important; font-weight: 700 !important; }
+.card-audit-login input { width: 100% !important; min-height: 39px !important; margin: 0 0 13px !important; padding: 8px 10px !important; border: 1px solid #d6e0ea !important; border-radius: 6px !important; color: #1b3046 !important; background: #fff !important; outline: 0 !important; font-size: 11px !important; }
+.card-audit-login input:focus { border-color: #5791db !important; box-shadow: 0 0 0 3px rgba(23,92,211,.12) !important; }
+.card-audit-login-feedback { min-height: 17px !important; margin: -5px 0 9px !important; color: #b53838 !important; font-size: 10px !important; line-height: 1.5 !important; }
+.card-audit-login-submit { min-height: 41px !important; border: 0 !important; border-radius: 6px !important; color: #fff !important; background: #175cd3 !important; font-size: 11px !important; font-weight: 800 !important; cursor: pointer !important; }
+.card-audit-login-submit:disabled { opacity: .55 !important; cursor: wait !important; }
+.card-audit-login > small { margin-top: 12px !important; color: #8a96a5 !important; font-size: 9px !important; text-align: center !important; }
+.card-audit-types { display: grid !important; grid-template-columns: repeat(4,1fr) !important; gap: 6px !important; padding: 9px 12px !important; border-bottom: 1px solid #e2e9f1 !important; background: #f7f9fc !important; }
+.card-audit-types button { min-height: 34px !important; border: 1px solid #cfdae7 !important; border-radius: 9px !important; color: #5d6c7f !important; background: #fff !important; font-size: 12px !important; font-weight: 700 !important; cursor: pointer !important; }
+.card-audit-types button.active { border-color: #2c70d6 !important; color: #1757b8 !important; background: #eaf2ff !important; }
+.card-audit-messages { min-height: 0 !important; display: flex !important; flex-direction: column !important; gap: 14px !important; overflow-y: auto !important; padding: 16px 14px 20px !important; background: linear-gradient(180deg,#f8fafc,#f4f7fb) !important; }
+.card-audit-message { max-width: 92% !important; }
+.card-audit-message.user { align-self: flex-end !important; }
+.card-audit-message > span { display: block !important; margin: 0 5px 5px !important; color: #7b8797 !important; font-size: 9px !important; }
+.card-audit-message.user > span { text-align: right !important; }
+.card-audit-message > div { padding: 11px 13px !important; border: 1px solid #dbe3ed !important; border-radius: 5px 14px 14px 14px !important; color: #314158 !important; background: #fff !important; box-shadow: 0 4px 14px rgba(29,55,86,.055) !important; font-size: 12px !important; overflow-wrap: anywhere !important; }
+.card-audit-message.user > div { border-color: #1760ca !important; border-radius: 14px 5px 14px 14px !important; color: #fff !important; background: #1760ca !important; }
+.card-audit-message.error > div { border-color: #efc0b9 !important; background: #fff7f5 !important; }
+.card-audit-message.error b { color: #c9362b !important; }
+.card-audit-message.error p { margin: 5px 0 !important; color: #70443f !important; }
+.card-audit-message.error small { color: #8b6a66 !important; }
+.card-audit-loading { width: 14px !important; height: 14px !important; display: inline-block !important; margin-right: 8px !important; border: 2px solid #b8ccef !important; border-top-color: #1760ca !important; border-radius: 50% !important; vertical-align: -3px !important; animation: cardAuditSpin .7s linear infinite !important; }
+@keyframes cardAuditSpin { to { transform: rotate(360deg); } }
+.card-audit-result-head { display: flex !important; justify-content: space-between !important; gap: 8px !important; padding-bottom: 9px !important; border-bottom: 1px solid #e7edf4 !important; }
+.card-audit-result-head b, .card-audit-result-head span { display: block !important; }
+.card-audit-result-head b { max-width: 205px !important; overflow: hidden !important; color: #172c46 !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+.card-audit-result-head span { margin-top: 3px !important; color: #7b8797 !important; font-size: 9px !important; }
+.card-audit-result-head em, .card-audit-stage-head em { height: fit-content !important; padding: 3px 7px !important; border-radius: 999px !important; font-size: 9px !important; font-style: normal !important; font-weight: 800 !important; white-space: nowrap !important; }
+.card-audit-result-head em.risk-HIGH, .card-audit-stage-head em.risk-HIGH { color: #c9362b !important; background: #fff0ee !important; }
+.card-audit-result-head em.risk-MEDIUM_HIGH, .card-audit-stage-head em.risk-MEDIUM_HIGH { color: #a94b00 !important; background: #fff0df !important; }
+.card-audit-result-head em.risk-LOW, .card-audit-stage-head em.risk-LOW { color: #175cd3 !important; background: #eaf2ff !important; }
+.card-audit-result-head em.risk-NONE, .card-audit-stage-head em.risk-NONE { color: #166c43 !important; background: #e9f7ef !important; }
+.card-audit-result-head em.risk-UNKNOWN, .card-audit-stage-head em.risk-UNKNOWN { color: #5f6b7a !important; background: #eef1f4 !important; }
+.card-audit-summary { margin: 9px 0 !important; color: #46566b !important; font-size: 11px !important; line-height: 1.7 !important; }
+.card-audit-caption { display: block !important; margin-bottom: 6px !important; color: #213953 !important; font-size: 10px !important; }
+.card-audit-stage-list { display: grid !important; gap: 9px !important; }
+.card-audit-stage { padding: 10px !important; border: 1px solid #dce5ef !important; border-radius: 10px !important; background: #f8fafc !important; }
+.card-audit-stage-head { display: flex !important; justify-content: space-between !important; gap: 8px !important; align-items: center !important; }
+.card-audit-stage-head > b { color: #1d3653 !important; font-size: 11px !important; }
+.card-audit-stage-opinion { margin: 7px 0 0 !important; color: #536277 !important; font-size: 10px !important; line-height: 1.65 !important; }
+.card-audit-stage .card-audit-rule-list { margin-top: 8px !important; }
+.card-audit-stage-pass { margin-top: 8px !important; padding: 7px 8px !important; border-radius: 7px !important; color: #166c43 !important; background: #e9f7ef !important; font-size: 9px !important; text-align: center !important; }
+.card-audit-rule-list { display: grid !important; gap: 7px !important; }
+.card-audit-rule-list > section { padding: 8px 9px !important; border: 0 !important; border-radius: 8px !important; background: #f5f7fa !important; }
+.card-audit-rule-list header { display: flex !important; justify-content: space-between !important; gap: 7px !important; padding: 0 !important; background: none !important; }
+.card-audit-rule-list b { color: #304258 !important; font-size: 10px !important; }
+.card-audit-rule-list em { flex: 0 0 auto !important; font-size: 9px !important; font-style: normal !important; font-weight: 800 !important; }
+.card-audit-rule-list em.status-HIT { color: #c9362b !important; }
+.card-audit-rule-list em.status-NOT_EVALUATED, .card-audit-rule-list em.status-ERROR { color: #a15c00 !important; }
+.card-audit-rule-list p { margin: 4px 0 0 !important; color: #657286 !important; font-size: 10px !important; line-height: 1.55 !important; }
+.card-audit-trace { margin-top: 7px !important; border-top: 1px solid #e2e8f0 !important; }
+.card-audit-trace > header { display: flex !important; justify-content: space-between !important; gap: 6px !important; align-items: center !important; padding-top: 6px !important; color: #1f68c8 !important; background: transparent !important; }
+.card-audit-trace > header strong { font-size: 9px !important; }
+.card-audit-trace > header span { color: #78869a !important; font-size: 8px !important; }
+.card-audit-trace-trigger { margin-top: 6px !important; padding: 5px 7px !important; border-radius: 5px !important; color: #52657b !important; background: #eef4fb !important; font-size: 9px !important; }
+.card-audit-trace-list { display: grid !important; gap: 5px !important; margin-top: 6px !important; }
+.card-audit-trace-list article { padding: 6px 7px !important; border: 1px solid #e1e8f0 !important; border-radius: 6px !important; background: #fff !important; }
+.card-audit-trace-list span { display: inline-block !important; margin-right: 5px !important; padding: 2px 5px !important; border-radius: 4px !important; font-size: 8px !important; font-weight: 800 !important; }
+.card-audit-trace-list span.current { color: #175cd3 !important; background: #eaf2ff !important; }
+.card-audit-trace-list span.history { color: #687588 !important; background: #eef1f4 !important; }
+.card-audit-trace-list strong { color: #263d59 !important; font-size: 10px !important; }
+.card-audit-trace-list small, .card-audit-trace-list p { display: block !important; margin: 3px 0 0 !important; color: #69778a !important; font-size: 9px !important; }
+.card-audit-form { padding: 11px 12px 8px !important; border-top: 1px solid #dfe6ef !important; background: #fff !important; }
+.card-audit-form label { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0,0,0,0) !important; }
+.card-audit-form > div { display: grid !important; grid-template-columns: 1fr 64px !important; gap: 8px !important; }
+.card-audit-form input { min-width: 0 !important; min-height: 42px !important; padding: 10px 11px !important; border: 1px solid #cbd6e3 !important; border-radius: 9px !important; color: #15263a !important; background: #fff !important; outline: 0 !important; }
+.card-audit-form input:focus { border-color: #4f8ce8 !important; box-shadow: 0 0 0 3px rgba(23,92,211,.12) !important; }
+.card-audit-form button { border: 0 !important; border-radius: 9px !important; color: #fff !important; background: #175cd3 !important; font-size: 12px !important; font-weight: 800 !important; cursor: pointer !important; }
+.card-audit-form button:disabled { opacity: .55 !important; cursor: wait !important; }
+.card-audit-note { margin: 0 !important; padding: 0 12px 10px !important; color: #8a96a5 !important; background: #fff !important; font-size: 9px !important; text-align: center !important; }
+#card-audit-extension-root .card-audit-message.bot { width: 100% !important; max-width: 100% !important; min-width: 0 !important; }
+#card-audit-extension-root .card-audit-stage-list, #card-audit-extension-root .card-audit-rule-list { grid-template-columns: minmax(0, 1fr) !important; }
+#card-audit-extension-root .card-audit-stage { min-width: 0 !important; }
+#card-audit-extension-root .card-audit-rule-detail { min-width: 0 !important; margin: 0 !important; border: 1px solid #dce5ef !important; border-radius: 8px !important; background: #fff !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary::-webkit-details-marker { display: none !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary:hover { background: #eaf2fd !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary:focus-visible, #card-audit-extension-root .card-audit-table-scroll:focus-visible { outline: 2px solid #175cd3 !important; outline-offset: -2px !important; }
+#card-audit-extension-root .card-audit-detail-toggle { display: inline-flex !important; align-items: center !important; gap: 6px !important; color: #175cd3 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-detail-toggle i { width: 6px !important; height: 6px !important; border-right: 1px solid currentColor !important; border-bottom: 1px solid currentColor !important; transform: rotate(45deg) !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary .when-open, #card-audit-extension-root .card-audit-rule-detail[open] > summary .when-closed { display: none !important; }
+#card-audit-extension-root .card-audit-rule-detail[open] > summary .when-open { display: inline !important; }
+#card-audit-extension-root .card-audit-rule-detail[open] > summary i { transform: rotate(225deg) !important; }
+#card-audit-extension-root .card-audit-rule-body { padding: 0 9px 10px !important; }
+#card-audit-extension-root .card-audit-enterprise-section { margin-top: 12px !important; padding-top: 10px !important; border-top: 1px solid #e2e8f0 !important; }
+#card-audit-extension-root .card-audit-enterprise-section > header { align-items: center !important; margin-bottom: 8px !important; }
+#card-audit-extension-root .card-audit-enterprise-section h4 { margin: 0 !important; color: #1d3653 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-enterprise-section > header > span { color: #657286 !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-table-scroll { max-width: 100% !important; max-height: 320px !important; overflow: auto !important; border: 1px solid #dce5ef !important; border-radius: 5px !important; }
+#card-audit-extension-root .card-audit-registration { display: flex !important; gap: 20px !important; width: max-content !important; min-width: 100% !important; margin: 0 !important; padding: 9px !important; }
+#card-audit-extension-root .card-audit-registration > div { display: flex !important; flex-direction: column !important; gap: 5px !important; white-space: nowrap !important; }
+#card-audit-extension-root .card-audit-registration dt { color: #657286 !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-registration dd { margin: 0 !important; color: #1d3653 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-table-scroll table { width: 100% !important; margin: 0 !important; border-collapse: separate !important; border-spacing: 0 !important; table-layout: auto !important; font-size: 11px !important; text-align: left !important; }
+#card-audit-extension-root .card-audit-table-scroll caption { padding: 6px 9px !important; color: #657286 !important; text-align: left !important; white-space: nowrap !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-table-scroll th, #card-audit-extension-root .card-audit-table-scroll td { padding: 8px 10px !important; border: 0 !important; border-bottom: 1px solid #e5ebf3 !important; vertical-align: top !important; line-height: 1.65 !important; color: #263d59 !important; }
+#card-audit-extension-root .card-audit-table-scroll th { position: sticky !important; top: 0 !important; background: #edf3fa !important; white-space: nowrap !important; font-weight: 600 !important; }
+#card-audit-extension-root .card-audit-table-scroll td { background: #fff !important; }
+#card-audit-extension-root .card-audit-table-scroll tr:nth-child(even) td { background: #f8faff !important; }
+#card-audit-extension-root .card-audit-table-scroll .text { min-width: 140px !important; max-width: 240px !important; overflow-wrap: anywhere !important; }
+#card-audit-extension-root .card-audit-table-scroll .nowrap { min-width: 110px !important; white-space: nowrap !important; }
+#card-audit-extension-root .card-audit-table-scroll .amount { min-width: 130px !important; white-space: nowrap !important; text-align: right !important; font-variant-numeric: tabular-nums !important; }
+#card-audit-extension-root .card-audit-incomplete { color: #a15c00 !important; }
+#card-audit-extension-root .card-audit-scroll-hint { color: #78869a !important; font-size: 9px !important; }
+@media (max-width: 600px) { #card-audit-extension-root { right: 10px !important; bottom: 10px !important; } .card-audit-launcher { min-width: 54px !important; width: 54px !important; padding: 0 !important; } .card-audit-launcher span { display: none !important; } .card-audit-panel { width: calc(100vw - 20px) !important; height: calc(100vh - 86px) !important; } }
+
+/* ===== v2: hit-rules-only result (stage groups, two-line rule rows, related-application cards) ===== */
+#card-audit-extension-root .card-audit-result-head em { padding: 3px 9px !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-summary { margin: 9px 0 0 !important; font-size: 11.5px !important; }
+#card-audit-extension-root .card-audit-caption { margin: 12px 0 0 !important; color: #98a2b3 !important; font-size: 10.5px !important; font-weight: 600 !important; }
+#card-audit-extension-root .card-audit-stage-list { gap: 4px !important; }
+#card-audit-extension-root .card-audit-stage { margin-top: 10px !important; padding: 0 !important; border: 0 !important; background: transparent !important; }
+#card-audit-extension-root .card-audit-stage-title { display: flex !important; align-items: center !important; gap: 8px !important; margin: 0 0 8px !important; padding: 0 0 0 8px !important; border-left: 4px solid #2f62d9 !important; color: #172c46 !important; font-size: 14px !important; font-weight: 800 !important; line-height: 1.3 !important; }
+#card-audit-extension-root .card-audit-stage-title em { padding: 1px 8px !important; border-radius: 999px !important; background: #fff0ee !important; color: #c9362b !important; font-size: 11px !important; font-style: normal !important; font-weight: 700 !important; }
+#card-audit-extension-root .card-audit-stage-title em.pending { background: #fff6e7 !important; color: #9c641e !important; }
+#card-audit-extension-root .card-audit-subject { margin: 8px 0 5px !important; color: #667085 !important; font-size: 11px !important; font-weight: 700 !important; }
+#card-audit-extension-root .card-audit-subject small { margin-left: 5px !important; color: #98a2b3 !important; font-weight: 400 !important; }
+#card-audit-extension-root .card-audit-rule-detail { margin: 0 0 7px !important; overflow: hidden !important; }
+#card-audit-extension-root .card-audit-rule-detail[open] { border-color: #c9d9f6 !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary { display: block !important; padding: 9px 11px !important; list-style: none !important; cursor: pointer !important; background: #fff !important; border-radius: 10px !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary::-webkit-details-marker { display: none !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary:hover { background: #fafcff !important; }
+#card-audit-extension-root .card-audit-r1 { display: flex !important; align-items: center !important; gap: 7px !important; }
+#card-audit-extension-root .card-audit-rid { flex: 0 0 auto !important; padding: 1px 6px !important; border-radius: 5px !important; background: #eaf0fb !important; color: #2f4f8f !important; font-size: 10.5px !important; }
+#card-audit-extension-root .card-audit-rname { flex: 1 !important; min-width: 0 !important; overflow: hidden !important; color: #172c46 !important; font-size: 12.5px !important; font-weight: 700 !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#card-audit-extension-root .card-audit-r1 em { flex: 0 0 auto !important; padding: 2px 8px !important; border-radius: 999px !important; font-size: 10.5px !important; font-style: normal !important; font-weight: 800 !important; }
+#card-audit-extension-root .card-audit-r1 em.risk-HIGH { color: #c9362b !important; background: #fff0ee !important; }
+#card-audit-extension-root .card-audit-r1 em.risk-MEDIUM_HIGH { color: #a94b00 !important; background: #fff0df !important; }
+#card-audit-extension-root .card-audit-r1 em.risk-LOW { color: #175cd3 !important; background: #eaf2ff !important; }
+#card-audit-extension-root .card-audit-r1 em.status-NOT_EVALUATED, #card-audit-extension-root .card-audit-r1 em.status-ERROR { color: #a15c00 !important; background: #fff6e7 !important; }
+#card-audit-extension-root .card-audit-r2 { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important; margin-top: 6px !important; color: #667085 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-fact { min-width: 0 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+#card-audit-extension-root .card-audit-fact b { color: #172c46 !important; font-size: 12.5px !important; }
+#card-audit-extension-root .card-audit-detail-toggle { flex: 0 0 auto !important; font-weight: 700 !important; }
+#card-audit-extension-root .card-audit-rule-detail > summary .when-open, #card-audit-extension-root .card-audit-rule-detail[open] > summary .when-closed { display: none !important; }
+#card-audit-extension-root .card-audit-rule-detail[open] > summary .when-open { display: inline !important; }
+#card-audit-extension-root .card-audit-rule-body { padding: 10px !important; border-top: 1px solid #e5ebf3 !important; background: #fbfcfe !important; }
+#card-audit-extension-root .card-audit-rule-body > p { margin: 0 0 8px !important; color: #657286 !important; font-size: 11px !important; line-height: 1.6 !important; }
+#card-audit-extension-root .card-audit-facts { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 7px !important; margin-bottom: 8px !important; }
+#card-audit-extension-root .card-audit-facts > div { padding: 7px 10px !important; border: 1px solid #e1e8f0 !important; border-radius: 8px !important; background: #fff !important; }
+#card-audit-extension-root .card-audit-facts small { display: block !important; color: #98a2b3 !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-facts strong { color: #172c46 !important; font-size: 16px !important; }
+#card-audit-extension-root .card-audit-facts strong small { display: inline !important; margin-left: 2px !important; color: #667085 !important; font-size: 10px !important; font-weight: 400 !important; }
+#card-audit-extension-root .card-audit-thr { margin: 0 0 8px !important; color: #98a2b3 !important; font-size: 10.5px !important; line-height: 1.6 !important; }
+#card-audit-extension-root .card-audit-rel-list { display: grid !important; gap: 7px !important; }
+#card-audit-extension-root .card-audit-rel-card { padding: 9px 10px !important; border: 1px solid #e1e8f0 !important; border-radius: 9px !important; background: #fff !important; }
+#card-audit-extension-root .card-audit-rel-card.current { border-color: #b9d1f5 !important; background: #f1f6ff !important; }
+#card-audit-extension-root .card-audit-rel-top { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important; }
+#card-audit-extension-root .card-audit-rel-top strong { color: #263d59 !important; font-size: 11.5px !important; }
+#card-audit-extension-root .card-audit-rel-top .tag { padding: 0 6px !important; border-radius: 5px !important; background: #2f62d9 !important; color: #fff !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-rel-top .st { color: #98a2b3 !important; font-size: 10px !important; }
+#card-audit-extension-root .card-audit-rel-co { margin-top: 4px !important; color: #172c46 !important; font-size: 12px !important; font-weight: 600 !important; }
+#card-audit-extension-root .card-audit-rel-co small, #card-audit-extension-root .card-audit-rel-card dd small { display: block !important; margin-top: 1px !important; color: #98a2b3 !important; font-size: 10px !important; font-weight: 400 !important; }
+#card-audit-extension-root .card-audit-rel-card dl { display: grid !important; grid-template-columns: 44px 1fr !important; gap: 3px 6px !important; margin: 7px 0 0 !important; padding-top: 7px !important; border-top: 1px dashed #e5ebf3 !important; font-size: 11px !important; }
+#card-audit-extension-root .card-audit-rel-card dt { color: #98a2b3 !important; }
+#card-audit-extension-root .card-audit-rel-card dd { margin: 0 !important; color: #314158 !important; overflow-wrap: anywhere !important; }
+#card-audit-extension-root .card-audit-more { width: 100% !important; margin-top: 8px !important; padding: 8px !important; border: 1px solid #d9e0ea !important; border-radius: 8px !important; background: #fff !important; color: #344054 !important; font-size: 11.5px !important; cursor: pointer !important; }
+#card-audit-extension-root .card-audit-pending-note { margin-top: 8px !important; padding: 9px 11px !important; border-radius: 9px !important; background: #fff6e7 !important; color: #9c641e !important; font-size: 11px !important; line-height: 1.7 !important; }
+#card-audit-extension-root .card-audit-pending-note b { margin-right: 6px !important; }
+#card-audit-extension-root .card-audit-progress-head { display: flex !important; align-items: center !important; color: #172c46 !important; font-weight: 700 !important; }
+#card-audit-extension-root .card-audit-progress ol { display: flex !important; flex-wrap: wrap !important; gap: 5px !important; margin: 9px 0 0 !important; padding: 0 !important; list-style: none !important; }
+#card-audit-extension-root .card-audit-progress li { padding: 3px 8px !important; border: 1px solid #e1e8f0 !important; border-radius: 999px !important; color: #667085 !important; font-size: 10.5px !important; }
+
+/* AI / rule summary: one light bar, at most two lines */
+#card-audit-extension-root .card-audit-ai-bar { display: flex !important; gap: 7px !important; align-items: baseline !important; margin-top: 9px !important; padding: 8px 10px !important; border-radius: 8px !important; background: #f3f6fa !important; color: #52657b !important; font-size: 11px !important; line-height: 1.65 !important; }
+#card-audit-extension-root .card-audit-ai-bar em { flex: 0 0 auto !important; color: #98a2b3 !important; font-style: normal !important; }
+#card-audit-extension-root .card-audit-ai-bar span { min-width: 0 !important; display: -webkit-box !important; -webkit-box-orient: vertical !important; -webkit-line-clamp: 2 !important; overflow: hidden !important; }
+</style></head><body><div class="t">中国电子口岸（模拟页面）</div><div class="c"></div><div class="c"></div>
+<script>
+const rel=(n)=>Array.from({length:n},(_,i)=>({application_no:i===0?'XB20261204018':'XB2026110'+(i+1)+'0'+i+'7',application_status:['已处理','制卡中','已提交'][i%3],application_time:'2026-11-'+String(10+i).padStart(2,'0')+'T10:20:00',company_name:i===0?'湖北苏高鑫农业发展有限公司':['当阳市绿鑫柑桔专业合作社','秭归卓橙贸易服务有限公司','宜昌澜海商贸有限公司','荆州启衡电子科技有限公司'][i%4],unified_social_credit_code:'91420500MA7K'+(3000+i),company_address:'湖北省宜昌市西陵区东山大道'+(80+i)+'号',agent_name:'王建国',agent_id:'420502********1234',agent_phone:'138****5208',legal_person_name:'陈海涛',legal_person_id:'420102********0517',legal_person_phone:'139****7731',operators:[{name:'张敏',person_id:'420502********2216',phone:'136****0021'}],is_current:i===0}));
+const ev=(n,thr,key)=>({count:n,[key]:n,threshold:thr,thresholds:{low:3,medium:5,high:10},related_applications:rel(n),incomplete:false});
+const R=(id,name,st,lv,evd,extra={})=>({rule_id:id,rule_name:name,status:st,risk_level:lv,summary:name+'命中',evidence:evd,...extra});
+const a03=R('N-A03','经办人·一人多企','HIT','HIGH',[ev(11,10,'company_count')]);
+const a01=R('N-A01','经办人·一人多号','HIT','MEDIUM_HIGH',[ev(5,5,'phone_count')]);
+const o01=R('N-O01','操作员·一人多企','HIT','MEDIUM_HIGH',[ev(6,5,'company_count')],{subject_ref:'operator:1'});
+const miss=R('N-C01','法人·一人多企','NOT_HIT','NONE',[]);
+const mkResult=(id,no)=>({audit_id:id,application_no:no,business_type:'NEW',origin:'SINGLE',company_name:'湖北苏高鑫农业发展有限公司',application_status:'已处理',application_time:'2026-11-28T10:20:00',created_at:'2026-12-04T13:49:00',risk_level:'HIGH',computed_risk_level:'HIGH',summary:{risk_summary:'经办人名下关联企业数量达到高风险阈值，且操作员同样关联多家企业，建议逐条核对关联申请单的经办授权材料。',key_findings:['经办人关联 11 家企业，达到高风险阈值','操作员张敏关联 6 家企业'],suggested_actions:['核对关联申请单的经办授权材料','对高风险申请进行人工复核'],generated_by:'llm:qwen2.5-14b'},rule_results:[a03,a01,o01,miss],origin_sequence:1,
+ stage_results:[{stage:'AGENT',stage_name:'经办人审核',applicable:true,risk_level:'HIGH',opinion:'',rule_results:[a03,a01],operator_results:[]},{stage:'COMPANY',stage_name:'公司审核',applicable:true,risk_level:'NONE',opinion:'',rule_results:[miss],operator_results:[]},{stage:'OPERATOR',stage_name:'操作员审核',applicable:true,risk_level:'MEDIUM_HIGH',opinion:'',rule_results:[o01],operator_results:[{sequence:1,name:'张敏',person_id:'420502********2216',risk_level:'MEDIUM_HIGH',opinion:'',rule_results:[o01]}]}]});
+
+window.chrome={runtime:{lastError:null,sendMessage(m,cb){setTimeout(()=>cb({ok:true,data:m.type==='audit'?mkResult('n1',m.applicationNo):{}}),m.type==='audit'?1600:50)}}};
+(() => {
+  const ROOT_ID = "card-audit-extension-root";
+  if (document.getElementById(ROOT_ID)) return;
+
+  const escapeHtml = (value) => String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+
+  const businessTypeText = (value) => ({NEW:'新办',REPLACE:'补办',CANCEL:'注销',CHANGE:'变更'})[value] || value;
+  const statusText = (value) => ({
+    HIT: "未通过",
+    NOT_APPLICABLE: "不适用",
+    NOT_HIT: "未命中",
+    NOT_EVALUATED: "未核验",
+    ERROR: "执行异常",
+  })[value] || value;
+  const isAttentionStatus = (item) => item.status !== "NOT_HIT" && item.status !== "NOT_APPLICABLE";
+  const riskText = (value) => ({
+    HIGH: "高风险",
+    MEDIUM_HIGH: "中风险",
+    LOW: "低风险提醒",
+    NONE: "无明显风险",
+    UNKNOWN: "未核验",
+  })[value] || "未核验";
+  const maskPhone = (value) => {
+    const text = String(value || "");
+    return text.length >= 7 ? `${text.slice(0, 3)}****${text.slice(-4)}` : text;
+  };
+  const fieldValue = (value) => value == null || String(value).trim() === '' ? '未提供' : value;
+  const renderEnterprise = (evidence) => {
+    const registration = evidence.registration || {};
+    const checkStatus = (part) => part.complete ? (part.hit ? '发现风险' : '已核验') : '未完成核验';
+    const notice = (part) => part.complete ? '' : `<p class="card-audit-incomplete">未完成核验：${escapeHtml(part.message || '部分资料尚未获取')}</p>`;
+    const fieldClass = (key) => ['Amount', 'Biaodi'].includes(key) ? 'amount'
+      : ['AddDate', 'Liandate', 'Publicdate', 'Anno', 'Executeno'].includes(key) ? 'nowrap' : 'text';
+    const sections = [
+      ['经营异常', evidence.abnormal, [['AddReason', '列入原因'], ['AddDate', '列入日期'], ['DecisionOffice', '作出决定机关']]],
+      ['失信核查', evidence.dishonest, [['Anno', '案号'], ['Liandate', '立案日期'], ['Executegov', '执行法院'], ['Executestatus', '履行情况'], ['ActionRemark', '失信行为'], ['Amount', '涉案金额（元）'], ['Publicdate', '发布日期'], ['Executeno', '执行依据文号']]],
+      ['被执行人核查', evidence.enforcement, [['Anno', '案号'], ['Liandate', '立案时间'], ['ExecuteGov', '执行法院'], ['Biaodi', '执行标的（元）'], ['SuspectedApplicant', '申请执行人']]],
+    ];
+    return `<div class="card-audit-enterprise"><p class="card-audit-check-time">企查查核验时间：${escapeHtml(evidence.queried_at ? new Date(evidence.queried_at).toLocaleString('zh-CN') : '未执行')} · 本次审核证据</p>
+      <section class="card-audit-enterprise-section"><header><h4>公司登记状态</h4><span>${checkStatus(registration)}</span></header>
+        <div class="card-audit-table-scroll" role="region" aria-label="公司登记信息" tabindex="0"><dl class="card-audit-registration">${[['公司名称', registration.company_name], ['统一社会信用代码', registration.credit_code], ['登记状态', registration.status]].map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(fieldValue(value))}</dd></div>`).join('')}</dl></div>${notice(registration)}</section>
+      ${sections.map(([title, rawPart, fields]) => {
+        const part = rawPart || {};
+        const rows = part.records || [];
+        return `<section class="card-audit-enterprise-section"><header><h4>${title}</h4><span>${checkStatus(part)}${rows.length ? ` · ${rows.length} 条` : ''}</span></header>${notice(part)}
+          ${rows.length ? `<div class="card-audit-table-scroll" role="region" aria-label="${title}记录" tabindex="0"><table><caption>${title}明细（本次审核快照）</caption><thead><tr>${fields.map(([key, label]) => `<th scope="col" class="${fieldClass(key)}">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${fields.map(([key]) => `<td class="${fieldClass(key)}">${escapeHtml(fieldValue(row[key]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="card-audit-scroll-hint">左右滚动查看全部字段</p>`
+            : `<p>${part.complete ? (title === '经营异常' ? '未发现尚未移出的经营异常记录' : '未发现相关记录') : '暂无已确认记录，不能据此认定无风险'}</p>`}</section>`;
+      }).join('')}</div>`;
+  };
+  const personLine = (name, id, phone) => `${escapeHtml(name || '—')}<small>${escapeHtml(id || '证件未提供')} · ${escapeHtml(phone || '电话未提供')}</small>`;
+  const relatedCardHtml = (r) => `<article class="card-audit-rel-card ${r.is_current ? 'current' : ''}"><div class="card-audit-rel-top"><strong>${escapeHtml(r.application_no)}</strong>${r.is_current ? '<span class="tag">当前申请单</span>' : `<span class="st">${escapeHtml(r.application_status || '')}</span>`}</div><div class="card-audit-rel-co">${escapeHtml(r.company_name)}<small>${escapeHtml(r.unified_social_credit_code)} · ${escapeHtml(r.company_address)}</small></div><dl><dt>经办人</dt><dd>${personLine(r.agent_name, r.agent_id, r.agent_phone)}</dd><dt>法人</dt><dd>${personLine(r.legal_person_name, r.legal_person_id, r.legal_person_phone)}</dd><dt>操作员</dt><dd>${(r.operators || []).map(o => `<div>${personLine(o.name, o.person_id, o.phone)}</div>`).join('') || '—'}</dd></dl></article>`;
+  const relatedStore = new Map();
+  let relatedSequence = 0;
+  const countUnit = (e) => e.company_count !== undefined ? ['关联企业', '家']
+    : e.phone_count !== undefined ? ['关联号码', '个']
+    : e.legal_person_count !== undefined ? ['关联法人', '人'] : ['关联人员', '人'];
+  const renderRelatedApplications = (trace) => {
+    const rows = trace.related_applications;
+    const [label, unit] = countUnit(trace);
+    const facts = Number.isFinite(trace.count) ? `<div class="card-audit-facts"><div><small>${label}</small><strong>${trace.incomplete ? '至少 ' : ''}${escapeHtml(trace.count)}<small>${unit}</small></strong></div>${trace.threshold !== undefined ? `<div><small>触发阈值</small><strong>≥ ${escapeHtml(trace.threshold)}<small>${unit}</small></strong></div>` : ''}</div>${trace.thresholds ? `<p class="card-audit-thr">低风险 ≥ ${escapeHtml(trace.thresholds.low)} · 中风险 ≥ ${escapeHtml(trace.thresholds.medium)} · 高风险 ≥ ${escapeHtml(trace.thresholds.high)} · 计数含本申请单</p>` : ''}${trace.incomplete ? '<p class="card-audit-incomplete">待核验：部分计数字段缺失，以上为已确认的最低数量。</p>' : ''}` : '';
+    const key = `rel-${++relatedSequence}`;
+    relatedStore.set(key, {rows, shown: 5});
+    const more = rows.length > 5 ? `<button type="button" class="card-audit-more" data-card-audit-more="${key}">继续显示关联记录（5 / ${rows.length}）</button>` : '';
+    return `<section class="card-audit-related">${facts}<div class="card-audit-rel-list" id="${key}">${rows.slice(0, 5).map(relatedCardHtml).join('') || '<p>当前主体内部角色关联，无其他申请单</p>'}</div>${more}</section>`;
+  };
+  const renderTrace = (trace) => {
+    if (!trace) return '';
+    if (trace.evidence_type === 'enterprise_risk') return renderEnterprise(trace);
+    if (trace.blacklist_matches) return `<details class="card-audit-trace"><summary>命中名单 ${trace.blacklist_matches.length} 条</summary>${trace.blacklist_matches.map(r => `<p><b>${escapeHtml(r.subject)}</b> · ${escapeHtml(r.reason || '未填写原因')}</p>`).join('')}</details>`;
+    if (trace.related_applications) return renderRelatedApplications(trace);
+    if (!Array.isArray(trace.related_subjects)) return '';
+    const related = trace.related_subjects;
+    const phone = trace?.trigger?.phone || "";
+    const applications = new Set(related.map((item) => item.application_no).filter(Boolean)).size;
+    return `<section class="card-audit-trace"><header><strong>关联业务记录</strong><span>${related.length} 条 · ${applications} 张申请单</span></header><div class="card-audit-trace-trigger">触发号码：${escapeHtml(maskPhone(phone))}</div><div class="card-audit-trace-list">${related.map((item) => `<article><span class="${item.relation === "CURRENT" ? "current" : "history"}">${item.relation === "CURRENT" ? "当前申请" : "历史关联"}</span><strong>${escapeHtml(item.name || "未识别人员")}</strong><small>${escapeHtml(item.role || "人员")} · ${escapeHtml(item.application_no || "未提供")}</small><p>${escapeHtml(item.company_name || "公司名称未提供")}</p></article>`).join("") || "<em>暂无关联记录</em>"}</div></section>`;
+  };
+
+  let businessType = "NEW";
+
+  const root = document.createElement("section");
+  root.id = ROOT_ID;
+  root.setAttribute("aria-label", "制卡审核助手");
+  root.innerHTML = `
+    <aside class="card-audit-panel needs-auth" aria-hidden="true">
+      <header class="card-audit-header" title="按住此处可拖动审核助手">
+        <span class="card-audit-avatar">审</span>
+        <div><strong>制卡审核助手</strong><small class="card-audit-service-status"><i></i>正在连接审核服务</small></div>
+        <button class="card-audit-signout" type="button">退出</button>
+        <button class="card-audit-close" type="button" aria-label="关闭审核助手">×</button>
+      </header>
+      <form class="card-audit-login">
+        <div class="card-audit-login-mark" aria-hidden="true">关</div>
+        <h3>登录审核服务</h3>
+        <p>使用审核系统管理员账号继续。</p>
+        <label for="card-audit-login-username">账号</label>
+        <input id="card-audit-login-username" type="text" value="root" autocomplete="username" autocapitalize="none" required maxlength="64" />
+        <label for="card-audit-login-password">密码</label>
+        <input id="card-audit-login-password" type="password" autocomplete="current-password" required maxlength="128" />
+        <p class="card-audit-login-feedback" role="status" aria-live="polite"></p>
+        <button class="card-audit-login-submit" type="submit">登录</button>
+        <small>登录会话只保存在当前浏览器会话中。</small>
+      </form>
+      <div class="card-audit-types" role="group" aria-label="选择业务类型">
+        <button class="active" type="button" data-card-audit-type="NEW" aria-pressed="true">新办业务</button>
+        <button type="button" data-card-audit-type="CANCEL" aria-pressed="false">注销业务</button>
+        <button type="button" data-card-audit-type="REPLACE" aria-pressed="false">补办业务</button>
+        <button type="button" data-card-audit-type="CHANGE" aria-pressed="false">变更业务</button>
+      </div>
+      <div class="card-audit-messages" role="log" aria-live="polite">
+        <article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回命中、未核验或异常规则。</div></article>
+      </div>
+      <form class="card-audit-form">
+        <label for="card-audit-application-no">申请单编号</label>
+        <div><input id="card-audit-application-no" autocomplete="off" placeholder="请输入新办申请单编号" required /><button type="submit">发送</button></div>
+      </form>
+      <p class="card-audit-note">本扩展不读取当前页面数据；审核建议须由人工确认。</p>
+    </aside>
+    <button class="card-audit-launcher" type="button" aria-label="打开制卡审核助手" aria-expanded="false" title="拖动可调整位置，点击打开审核助手"><b>审</b><span>审核助手</span></button>`;
+  document.documentElement.append(root);
+
+  const panel = root.querySelector(".card-audit-panel");
+  const launcher = root.querySelector(".card-audit-launcher");
+  const closeButton = root.querySelector(".card-audit-close");
+  const messages = root.querySelector(".card-audit-messages");
+  const form = root.querySelector(".card-audit-form");
+  const input = root.querySelector("#card-audit-application-no");
+  const sendButton = form.querySelector('button[type="submit"]');
+  const serviceStatus = root.querySelector(".card-audit-service-status");
+  const loginForm = root.querySelector(".card-audit-login");
+  const loginUsername = root.querySelector("#card-audit-login-username");
+  const loginPassword = root.querySelector("#card-audit-login-password");
+  const loginFeedback = root.querySelector(".card-audit-login-feedback");
+  const loginSubmit = root.querySelector(".card-audit-login-submit");
+  const logoutButton = root.querySelector(".card-audit-signout");
+
+  function showAuthRequired(message = "请输入管理员账号和密码以继续。") {
+    panel.classList.add("needs-auth");
+    messages.replaceChildren();
+    loginPassword.value = "";
+    loginFeedback.textContent = message;
+    serviceStatus.classList.remove("online");
+    serviceStatus.classList.add("offline");
+    serviceStatus.innerHTML = "<i></i>需要登录审核服务";
+  }
+
+  function showWorkspace() {
+    panel.classList.remove("needs-auth");
+    messages.innerHTML = '<article class="card-audit-message bot"><span>审核助手</span><div>您好，请选择业务类型并输入申请单编号。我会调用已配置的审核服务，只返回命中、未核验或异常规则。</div></article>';
+    loginFeedback.textContent = "";
+    serviceStatus.classList.remove("offline");
+    serviceStatus.classList.add("online");
+    serviceStatus.innerHTML = "<i></i>审核服务已连接";
+  }
+
+  function enableDragging() {
+    const header = root.querySelector(".card-audit-header");
+    const viewportPadding = 8;
+    let offsetX = 0;
+    let offsetY = 0;
+    let drag = null;
+    let blockLauncherClick = false;
+
+    const visibleBounds = () => {
+      const rects = [launcher.getBoundingClientRect()];
+      if (panel.classList.contains("open")) rects.push(panel.getBoundingClientRect());
+      return {
+        left: Math.min(...rects.map((rect) => rect.left)),
+        top: Math.min(...rects.map((rect) => rect.top)),
+        right: Math.max(...rects.map((rect) => rect.right)),
+        bottom: Math.max(...rects.map((rect) => rect.bottom)),
+      };
+    };
+
+    const applyOffset = () => {
+      root.style.setProperty("--card-audit-offset-x", `${offsetX}px`);
+      root.style.setProperty("--card-audit-offset-y", `${offsetY}px`);
+    };
+
+    const keepInViewport = () => {
+      const bounds = visibleBounds();
+      if (bounds.left < viewportPadding) offsetX += viewportPadding - bounds.left;
+      if (bounds.right > window.innerWidth - viewportPadding) offsetX -= bounds.right - (window.innerWidth - viewportPadding);
+      if (bounds.top < viewportPadding) offsetY += viewportPadding - bounds.top;
+      if (bounds.bottom > window.innerHeight - viewportPadding) offsetY -= bounds.bottom - (window.innerHeight - viewportPadding);
+      applyOffset();
+    };
+
+    const startDrag = (event) => {
+      if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      if (event.currentTarget === header && event.target.closest("button")) return;
+      const bounds = visibleBounds();
+      drag = {
+        pointerId: event.pointerId,
+        handle: event.currentTarget,
+        startX: event.clientX,
+        startY: event.clientY,
+        offsetX,
+        offsetY,
+        minX: viewportPadding - bounds.left,
+        maxX: window.innerWidth - viewportPadding - bounds.right,
+        minY: viewportPadding - bounds.top,
+        maxY: window.innerHeight - viewportPadding - bounds.bottom,
+        moved: false,
+      };
+      drag.handle.setPointerCapture(event.pointerId);
+    };
+
+    const moveDrag = (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const deltaX = event.clientX - drag.startX;
+      const deltaY = event.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(deltaX, deltaY) < 4) return;
+      drag.moved = true;
+      root.classList.add("dragging");
+      offsetX = drag.offsetX + Math.min(Math.max(deltaX, drag.minX), drag.maxX);
+      offsetY = drag.offsetY + Math.min(Math.max(deltaY, drag.minY), drag.maxY);
+      applyOffset();
+      event.preventDefault();
+    };
+
+    const stopDrag = (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const { handle, moved, pointerId } = drag;
+      drag = null;
+      root.classList.remove("dragging");
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      if (moved && handle === launcher) {
+        blockLauncherClick = true;
+        window.setTimeout(() => { blockLauncherClick = false; }, 250);
+      }
+    };
+
+    [launcher, header].forEach((handle) => {
+      handle.addEventListener("pointerdown", startDrag);
+      handle.addEventListener("pointermove", moveDrag);
+      handle.addEventListener("pointerup", stopDrag);
+      handle.addEventListener("pointercancel", stopDrag);
+    });
+    launcher.addEventListener("click", (event) => {
+      if (!blockLauncherClick) return;
+      blockLauncherClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+    window.addEventListener("resize", keepInViewport);
+    return keepInViewport;
+  }
+
+  const keepInViewport = enableDragging();
+
+  function setOpen(open) {
+    panel.classList.toggle("open", open);
+    panel.setAttribute("aria-hidden", String(!open));
+    launcher.setAttribute("aria-expanded", String(open));
+    launcher.setAttribute("aria-label", open ? "收起制卡审核助手" : "打开制卡审核助手");
+    if (open) {
+      window.setTimeout(() => {
+        keepInViewport();
+        (panel.classList.contains("needs-auth") ? loginUsername : input).focus();
+      }, 190);
+    }
+  }
+
+  function appendMessage(role, html, pending = false) {
+    const item = document.createElement("article");
+    item.className = `card-audit-message ${role}${pending ? " pending" : ""}`;
+    item.innerHTML = `<span>${role === "user" ? "您" : "审核助手"}</span><div>${html}</div>`;
+    messages.append(item);
+    messages.scrollTop = messages.scrollHeight;
+    return item;
+  }
+
+  function ruleFactText(item) {
+    const evidence = item.evidence || [];
+    const counted = evidence.find((e) => Number.isFinite(e.count) && e.related_applications);
+    if (counted) {
+      const [label, unit] = countUnit(counted);
+      return `${label} <b>${counted.incomplete ? '至少 ' : ''}${escapeHtml(counted.count)}</b> ${unit}${counted.threshold !== undefined ? ` · 阈值 ≥ ${escapeHtml(counted.threshold)}` : ''}`;
+    }
+    const blacklist = evidence.find((e) => e.blacklist_matches);
+    if (blacklist) return `命中名单 <b>${blacklist.blacklist_matches.length}</b> 条`;
+    const enterprise = evidence.find((e) => e.evidence_type === 'enterprise_risk');
+    if (enterprise) {
+      const total = (part) => ((part || {}).records || []).length;
+      return `经营异常 <b>${total(enterprise.abnormal)}</b> · 失信 <b>${total(enterprise.dishonest)}</b> · 被执行 <b>${total(enterprise.enforcement)}</b>`;
+    }
+    return escapeHtml(item.summary || '');
+  }
+
+  function ruleRowHtml(item) {
+    const hit = item.status === 'HIT';
+    const label = hit ? riskText(item.risk_level).replace('提醒', '') : statusText(item.status);
+    const labelClass = hit ? `risk-${escapeHtml(item.risk_level)}` : `status-${escapeHtml(item.status)}`;
+    const structured = (item.evidence || []).some((e) => e.related_applications || e.blacklist_matches || e.evidence_type === 'enterprise_risk');
+    return `<details class="card-audit-rule-detail" data-rule-id="${escapeHtml(item.rule_id)}"><summary><span class="card-audit-r1"><b class="card-audit-rid">${escapeHtml(item.rule_id)}</b><span class="card-audit-rname">${escapeHtml(item.subject_role ? `${item.rule_name}（${item.subject_role}）` : item.rule_name)}</span><em class="${labelClass}">${escapeHtml(label)}</em></span><span class="card-audit-r2"><span class="card-audit-fact">${ruleFactText(item)}</span><span class="card-audit-detail-toggle"><span class="when-closed">查看关联详情</span><span class="when-open">收起</span><i aria-hidden="true"></i></span></span></summary><div class="card-audit-rule-body">${structured ? '' : `<p>${escapeHtml(item.summary)}</p>`}${(item.evidence || []).map(renderTrace).join("")}</div></details>`;
+  }
+
+  function stageHtml(stage) {
+    if (stage.applicable === false) return '';
+    const attention = (stage.rule_results || []).filter(isAttentionStatus);
+    if (!attention.length) return '';
+    const hits = attention.filter((item) => item.status === 'HIT').length;
+    let content;
+    if (stage.operator_results?.length) {
+      const scoped = new Set(stage.operator_results.map((o) => `operator:${o.sequence}`));
+      content = stage.operator_results.map((o) => {
+        const rows = (o.rule_results || []).filter(isAttentionStatus);
+        return rows.length ? `<div class="card-audit-subject">操作员${escapeHtml(o.sequence)} · ${escapeHtml(o.name || '姓名未提供')}<small>${escapeHtml(o.person_id || '证件未提供')}</small></div>${rows.map(ruleRowHtml).join('')}` : '';
+      }).join('') + attention.filter((item) => !scoped.has(item.subject_ref)).map(ruleRowHtml).join('');
+    } else content = attention.map(ruleRowHtml).join('');
+    return `<section class="card-audit-stage"><h4 class="card-audit-stage-title">${escapeHtml(stage.stage_name)}${hits ? `<em>命中 ${hits} 项</em>` : '<em class="pending">待核验</em>'}</h4>${content}</section>`;
+  }
+
+  function summaryBlockHtml(summary) {
+    if (!summary?.risk_summary) return '';
+    const by = String(summary.generated_by || 'rules');
+    const llm = by.startsWith('llm:');
+    const note = by === 'rules:model_fallback' ? '模型调用失败，已改用规则生成' : by === 'rules:model_url_missing' ? '未配置模型，使用规则生成' : '';
+    const tip = [llm ? `模型生成 · ${by.slice(4)}` : '规则生成', note].filter(Boolean).join(' · ');
+    return `<div class="card-audit-ai-bar ${llm ? 'llm' : 'rules'}" title="${escapeHtml(tip)}"><em>${llm ? 'AI 摘要' : '审核摘要'}</em><span>${escapeHtml(summary.risk_summary)}</span></div>`;
+  }
+
+  function resultHtml(result) {
+    const stages = result.stage_results?.length ? result.stage_results : [{
+      stage_name: result.business_type === "CANCEL" ? "公司审核" : "综合审核",
+      risk_level: result.risk_level,
+      opinion: result.summary?.risk_summary || "审核已完成",
+      rule_results: result.rule_results || [],
+    }];
+    const attentionCount = (result.rule_results || []).filter(isAttentionStatus).length;
+    const body = stages.map(stageHtml).join("");
+    const clear = !body ? (result.risk_level === "UNKNOWN"
+      ? '<div class="card-audit-pending-note"><b>待核验</b>存在尚未完成的核验项，未命中不等于无风险，请补充资料后重新审核。</div>'
+      : '<div class="card-audit-stage-pass">已执行的审核规则未命中任何风险</div>') : '';
+    return `
+      <div class="card-audit-result-head"><div><b>${escapeHtml(result.company_name || "企业名称未保存")}</b><span>${escapeHtml(result.application_no)} · ${businessTypeText(result.business_type)}</span></div><em class="risk-${escapeHtml(result.risk_level)}">${escapeHtml(riskText(result.risk_level))}</em></div>
+      ${summaryBlockHtml(result.summary) || '<p class="card-audit-summary">审核已完成</p>'}
+      <strong class="card-audit-caption">分阶段审核意见 · 需关注规则 ${attentionCount} 项</strong>
+      <div class="card-audit-stage-list">${body}${clear}</div>`;
+  }
+
+  const pendingHtml = () => '<div class="card-audit-progress"><div class="card-audit-progress-head"><i class="card-audit-loading"></i>正在审核，请稍候…</div><ol><li>读取申请单信息</li><li>经办人审核</li><li>公司审核</li><li>操作员审核</li><li>AI 摘要</li></ol></div>';
+
+  function callExtension(message) {
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage(message, (response) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error("扩展通信失败，请重新加载扩展后重试。"));
+          return;
+        }
+        if (!response?.ok) {
+          const error = new Error(response?.error || "审核请求失败");
+          error.needsLogin = Boolean(response?.needsLogin);
+          reject(error);
+          return;
+        }
+        resolve(response.data);
+      });
+    });
+  }
+
+  messages.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-card-audit-more]");
+    if (!button) return;
+    const info = relatedStore.get(button.dataset.cardAuditMore);
+    if (!info) return;
+    const end = Math.min(info.rows.length, info.shown + 25);
+    messages.querySelector(`#${button.dataset.cardAuditMore}`).insertAdjacentHTML("beforeend", info.rows.slice(info.shown, end).map(relatedCardHtml).join(""));
+    info.shown = end;
+    if (end >= info.rows.length) button.remove();
+    else button.textContent = `继续显示关联记录（${end} / ${info.rows.length}）`;
+  });
+  launcher.addEventListener("click", () => setOpen(!panel.classList.contains("open")));
+  closeButton.addEventListener("click", () => setOpen(false));
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!loginForm.reportValidity()) return;
+    loginSubmit.disabled = true;
+    loginSubmit.textContent = "正在登录…";
+    loginFeedback.textContent = "";
+    try {
+      await callExtension({type: "login", username: loginUsername.value.trim(), password: loginPassword.value});
+      loginPassword.value = "";
+      showWorkspace();
+    } catch (error) {
+      showAuthRequired(error.message);
+      loginUsername.focus();
+    } finally {
+      loginSubmit.disabled = false;
+      loginSubmit.textContent = "登录";
+    }
+  });
+  logoutButton.addEventListener("click", async () => {
+    logoutButton.disabled = true;
+    try {
+      await callExtension({type: "logout"});
+      showAuthRequired("已退出审核服务，请重新登录后继续。");
+    } catch (error) {
+      showAuthRequired(error.message);
+    } finally {
+      logoutButton.disabled = false;
+    }
+  });
+  root.querySelectorAll("[data-card-audit-type]").forEach((button) => {
+    button.addEventListener("click", () => {
+      businessType = button.dataset.cardAuditType;
+      root.querySelectorAll("[data-card-audit-type]").forEach((item) => {
+        const active = item === button;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-pressed", String(active));
+      });
+      input.placeholder = `请输入${businessTypeText(businessType)}申请单编号`;
+      input.focus();
+    });
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const applicationNo = input.value.replace(/\s+/g, "");
+    if (!applicationNo) return;
+    appendMessage("user", `${businessTypeText(businessType)} · ${escapeHtml(applicationNo)}`);
+    const pending = appendMessage("bot", pendingHtml(), true);
+    input.value = "";
+    input.disabled = true;
+    sendButton.disabled = true;
+    sendButton.textContent = "审核中";
+    try {
+      const result = await callExtension({ type: "audit", applicationNo, businessType });
+      pending.classList.remove("pending");
+      pending.querySelector("div").innerHTML = resultHtml(result);
+    } catch (error) {
+      pending.classList.remove("pending");
+      pending.classList.add("error");
+      pending.querySelector("div").innerHTML = `<b>本次审核未完成</b><p>${escapeHtml(error.message)}</p><small>请检查审核服务连接、业务类型、申请编号以及业务数据导入状态。</small>`;
+      if (error.needsLogin) showAuthRequired(error.message);
+    } finally {
+      input.disabled = false;
+      sendButton.disabled = false;
+      sendButton.textContent = "发送";
+      messages.scrollTop = messages.scrollHeight;
+      input.focus();
+    }
+  });
+
+  callExtension({ type: "health" })
+    .then(showWorkspace)
+    .catch((error) => {
+      if (error.needsLogin) {
+        showAuthRequired("请登录审核系统管理员账号后使用扩展。");
+        return;
+      }
+      serviceStatus.classList.add("offline");
+      serviceStatus.innerHTML = "<i></i>审核服务连接失败";
+      serviceStatus.title = error.message;
+      appendMessage("bot", `<b>审核服务连接失败</b><p>${escapeHtml(error.message)}</p>`);
+    });
+})();
+
+window.addEventListener('load',()=>setTimeout(()=>{document.querySelector('.card-audit-launcher').click();
+ if(location.hash==='#demo'){const i=document.querySelector('#card-audit-application-no');i.value='XB20261204018';document.querySelector('.card-audit-form').dispatchEvent(new Event('submit',{cancelable:true}));
+  setTimeout(()=>{const d=document.querySelectorAll('.card-audit-rule-detail');if(d[0])d[0].open=true;},2100)}},300));
+</script></body></html>

@@ -1,0 +1,199 @@
+/*
+ * 实时辅助审核 · 简洁版（v2）
+ * 仅作用于 #singleView，不改动 HTML / JS，配色沿用现有蓝色基调。
+ * 启用方式：在 index.html 中 workspace.css 之后追加一行
+ *   <link rel="stylesheet" href="/assets/single-review-v2.css" />
+ * 回退方式：删除这一行即可。
+ */
+
+/* ---------- 1. 顶部概览：四张卡片 → 一条细长信息带 ---------- */
+#singleView { padding-top: 20px; }
+#singleView > .stats {
+  display: flex; gap: 0; margin-bottom: 14px;
+  border-radius: 10px; box-shadow: none;
+}
+#singleView > .stats article {
+  flex: 1 1 0; display: flex; align-items: baseline; gap: 10px;
+  padding: 11px 18px;
+}
+#singleView > .stats article span { order: 1; font-size: 12px; white-space: nowrap; }
+#singleView > .stats article strong { order: 2; margin: 0; font-size: 18px; font-weight: 700; }
+#singleView > .stats article small { display: none; }
+
+/* ---------- 2. 主体布局 ---------- */
+#singleView .workspace-grid {
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 14px; min-height: 0; align-items: start;
+}
+#singleView .panel { box-shadow: none; border-radius: 10px; }
+
+/* ---------- 3. 左侧记录列表：更紧凑，信息分层 ---------- */
+#singleView .history-panel .panel-head { min-height: 54px; padding: 12px 16px; }
+#singleView .history-panel .panel-head p { display: none; }
+#singleView .history-panel .panel-head h2 { margin: 0; font-size: 14px; }
+#singleView .history-panel .count-pill { padding: 3px 9px; font-size: 11px; font-weight: 600; }
+#singleView .search-row { padding: 10px 12px; background: #fff; border-bottom: 1px solid #edf0f4; }
+#singleView .search-row input { height: 36px; font-size: 13px; }
+#singleView .search-row .icon-button { height: 36px; width: 36px; }
+#singleView .application-list { min-height: 280px; max-height: calc(100vh - 310px); }
+#singleView .application-item { padding: 11px 16px; }
+#singleView .application-item .item-no { font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+#singleView .application-item strong { margin: 4px 0 3px; font-size: 13px; font-weight: 600; }
+#singleView .application-item > span { font-size: 11px; line-height: 1.6; color: #7a8799; }
+#singleView .application-item .risk-indicator.compact { padding: 2px 8px; font-size: 11px; font-weight: 600; }
+#singleView .history-origin { display: none; }            /* 本页只有实时审核，来源标签是冗余信息 */
+#singleView .history-pagination { padding: 10px 8px; }
+
+/* ---------- 4. 右侧：申请单号录入条 ---------- */
+#singleView .audit-entry {
+  grid-template-columns: minmax(0, 1fr); gap: 0;
+  padding: 14px 18px; background: #fff; border-bottom: 1px solid var(--line);
+}
+#singleView .audit-entry > div:first-child {                /* 标题与说明改为仅读屏可见，由占位文字承担提示 */
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+/* 业务类型 | 申请单号 | 开始审核 合成一个整体的搜索条 */
+#singleView .audit-entry-controls {
+  display: flex; align-items: stretch; gap: 0;
+  border: 1px solid #c3d0e0; border-radius: 8px; background: #fff; overflow: hidden;
+  transition: border-color .15s, box-shadow .15s;
+}
+#singleView .audit-entry-controls:focus-within { border-color: #4f8ce8; box-shadow: var(--focus); }
+#singleView .audit-entry-controls select,
+#singleView .audit-entry-controls input {
+  height: 44px; border: 0; border-radius: 0; box-shadow: none; font-size: 14px; background-color: #fff;
+}
+#singleView .audit-entry-controls select {
+  flex: 0 0 98px; padding-left: 14px; color: #44546a; font-weight: 600;
+  border-right: 1px solid #e3e9f1;
+}
+#singleView .audit-entry-controls input { flex: 1 1 auto; min-width: 0; padding: 0 14px; }
+#singleView .audit-entry-controls input::placeholder { color: #a3aebd; }
+#singleView .audit-entry-controls .primary-button {
+  flex: 0 0 auto; height: auto; padding: 0 26px; border-radius: 0; font-size: 14px;
+}
+
+/* ---------- 5. 空状态：只留一个图标和一句话 ---------- */
+#singleView .empty-state { min-height: 300px; padding: 40px 30px; }
+#singleView .empty-symbol {
+  width: 40px; height: 40px; margin-bottom: 12px; font-size: 18px; border-radius: 10px;
+  color: #8fb0e6; background: #f2f6fd; border-color: #e1eaf7;
+}
+#singleView .empty-state h2 { margin: 0; font-size: 14px; font-weight: 500; color: #8a96a8; }
+#singleView .empty-state p { display: none; }
+
+/* ---------- 6. 申请单头部：标题 + 一行淡色元信息 ---------- */
+#singleView .detail-heading { min-height: 0; padding: 18px 22px 14px; border-bottom: 0; align-items: flex-start; }
+#singleView .detail-heading .eyebrow { margin-bottom: 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; }
+#singleView .detail-heading h2 { margin: 0 0 8px; font-size: 19px; line-height: 1.35; }
+#singleView .detail-heading .meta-row { align-items: center; gap: 0; }
+#singleView .detail-heading .meta-row span {
+  padding: 0; border-radius: 0; background: none;
+  color: #6b7a8e; font-size: 12px;
+}
+#singleView .detail-heading .meta-row span + span::before { content: "·"; margin: 0 8px; color: #b3bccb; }
+#singleView .detail-heading .meta-row select {
+  margin-left: 12px; height: 28px; min-height: 0; padding: 0 8px;
+  font-size: 12px; color: #44546a; border-radius: 6px; max-width: 280px;
+}
+#singleView #rerunAudit { flex: 0 0 auto; height: 34px; padding: 0 14px; font-size: 13px; }
+
+/* ---------- 7. 审核结果：结论前置，逐级展开 ---------- */
+#singleView #auditResult { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+#singleView #auditResult > * { order: 5; }
+#singleView #auditResult > .review-state-notice { order: 0; }
+#singleView #auditResult > .result-head { order: 1; }
+#singleView #auditResult > .overall-opinion { order: 2; }
+#singleView #auditResult > .audit-stage-list { order: 3; }
+#singleView #auditResult > .decision-history { order: 4; }
+#singleView #auditResult > .decision-box { order: 5; }
+#singleView #auditResult > .audit-sync-context { order: 6; }
+
+/* 7a. 结果头：综合风险等级放大并右置 */
+#singleView .result-head { padding: 14px 22px 4px; background: #fff; border-bottom: 0; }
+#singleView .result-head > div > strong { font-size: 13px; font-weight: 600; color: #44546a; }
+#singleView .result-head .meta-row { margin-top: 4px; gap: 0; }
+#singleView .result-head .meta-row span {
+  padding: 0; background: none; border-radius: 0; color: #8a96a8; font-size: 12px;
+}
+#singleView .result-head .meta-row span + span::before { content: "·"; margin: 0 8px; color: #c4ccd8; }
+#singleView .result-head .risk-indicator { padding: 8px 16px; font-size: 13px; font-weight: 700; }
+
+/* 7b. 综合意见：浅蓝提示块放在最前面 */
+#singleView .overall-opinion {
+  margin: 10px 22px 6px; padding: 13px 16px;
+  border: 1px solid #d9e7fb; border-left: 3px solid #175cd3; border-radius: 8px;
+  background: #f5f9ff;
+}
+#singleView .overall-opinion strong { margin-bottom: 4px; font-size: 12px; color: #175cd3; }
+#singleView .overall-opinion p { font-size: 13px; line-height: 1.75; color: #33445c; }
+#singleView .overall-opinion small { display: block; margin-top: 6px; color: #8a96a8; }
+#singleView .human-reviewed-opinion { align-items: baseline; }
+
+/* 7c. 三阶段：去掉层层方框，用细分隔线分段 */
+#singleView .audit-stage-list { gap: 0; padding: 4px 22px 8px; }
+#singleView .audit-stage-card {
+  padding: 16px 0; border: 0; border-top: 1px solid #edf0f4;
+  border-radius: 0; background: transparent;
+}
+#singleView .audit-stage-card:first-child { border-top: 0; }
+#singleView .stage-title-row h3 { font-size: 14px; font-weight: 700; }
+#singleView .stage-opinion { margin-top: 6px; font-size: 12px; line-height: 1.7; color: #6b7a8e; }
+#singleView .stage-rule-items { gap: 8px; margin-top: 12px; }
+
+/* 7d. 规则条目：白底细边框，悬停轻微高亮 */
+#singleView .stage-rule-summary { padding: 10px 14px; background: #fff; border-radius: 8px; gap: 10px; }
+#singleView .rule-disclosure { border-color: #e6ebf2; border-radius: 8px; }
+#singleView .rule-disclosure > summary:hover { background: #f6f9fe; }
+#singleView .rule-disclosure[open] > summary { border-bottom-color: #edf0f4; }
+#singleView .rule-status { padding: 2px 8px; font-size: 11px; font-weight: 600; }
+#singleView .stage-rule-items b.rule-id { font-size: 11px; font-weight: 600; color: #7a8ba3; }
+#singleView .rule-name { font-size: 13px; font-weight: 600; color: #243b56; }
+#singleView .rule-result-labels { gap: 8px; }
+#singleView .rule-result-labels .risk-indicator { padding: 3px 9px; font-size: 11px; }
+#singleView .rule-detail-toggle { font-size: 12px; color: #7a8ba3; }
+#singleView .rule-detail-body { padding: 4px 14px 14px; }
+#singleView .rule-facts strong { font-size: 16px; }
+
+/* 7e. 操作员：以左侧细线表示从属，不再套灰底卡片 */
+#singleView .operator-result {
+  margin-top: 14px; padding: 2px 0 2px 14px;
+  border: 0; border-left: 2px solid #dbe6f5; border-radius: 0; background: transparent;
+}
+#singleView .operator-result-head h4 { font-size: 13px; font-weight: 600; }
+#singleView .operator-result > small { margin-top: 3px; font-size: 11px; }
+#singleView .operator-result > p { margin: 6px 0 0; font-size: 12px; line-height: 1.7; color: #6b7a8e; }
+
+/* 7f. 风险等级胶囊：去掉光晕，更扁平 */
+#singleView .risk-indicator { box-shadow: none; font-weight: 600; }
+#singleView .risk-indicator i { box-shadow: none; }
+
+/* 7g. 底部：人工复核操作区 */
+#singleView .decision-history { padding: 12px 22px; border-top: 1px solid #edf0f4; background: #fff; }
+#singleView .decision-box {
+  display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; gap: 8px;
+  padding: 14px 22px; border-top: 1px solid var(--line); background: #f8fafd;
+}
+#singleView .decision-box input { height: 38px; font-size: 13px; }
+#singleView .decision-box .primary-button { height: 38px; padding: 0 20px; }
+#singleView .audit-sync-context {
+  padding: 10px 22px 14px; border-top: 1px solid #edf0f4; border-bottom: 0;
+  background: #fff; color: #98a4b5; font-size: 11px; gap: 4px 16px;
+}
+#singleView .review-state-notice { padding: 10px 22px; font-size: 12px; }
+
+/* ---------- 8. 窄屏 ---------- */
+@media (max-width: 1100px) {
+  #singleView .workspace-grid { grid-template-columns: 240px minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  #singleView > .stats { flex-wrap: wrap; }
+  #singleView > .stats article { flex: 1 1 50%; }
+  #singleView .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  #singleView .decision-box { grid-template-columns: minmax(0, 1fr); }
+  #singleView .audit-entry-controls select { flex-basis: 84px; }
+  #singleView .audit-entry-controls .primary-button { padding: 0 16px; }
+  #singleView .detail-heading { flex-wrap: wrap; gap: 10px; }
+  #singleView .detail-heading .meta-row select { margin: 8px 0 0; max-width: 100%; }
+}

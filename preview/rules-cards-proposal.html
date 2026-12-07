@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>规则清单 · 简约卡片版预览</title>
+<style>
+:root{--blue:#2f62d9;--ink:#1d2939;--sub:#667085;--faint:#98a2b3;--line:#e8ecf2;--page:#f6f7f9;--red:#d64545;--red-bg:#fdeceb;--amber:#b06f22;--amber-bg:#fff3e4;--sky:#2f62d9;--sky-bg:#eaf2ff;--green:#2f8a5b}
+*{box-sizing:border-box}
+body{margin:0;font-family:"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;background:var(--page);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+.shell{display:grid;grid-template-columns:200px minmax(0,1fr);height:100vh}
+.side{background:linear-gradient(168deg,#0e2d49,#071827);color:#fff;padding:22px 12px;display:flex;flex-direction:column;gap:6px}
+.brand{display:flex;gap:10px;align-items:center;padding:0 8px 18px}.brand b{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#2f62d9}.brand small{display:block;opacity:.6;font-size:11px}
+.nav{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:9px;background:none;color:#c9d6e4}.nav.on{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.main{padding:22px 28px 36px;overflow:auto;min-width:0}
+
+/* top: segmented tabs + version */
+.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.tabs{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:#e9edf2}
+.tab{padding:7px 16px;border:0;border-radius:8px;background:transparent;color:var(--sub);font-size:14px;font-weight:500}
+.tab em{margin-left:6px;font-style:normal;color:var(--faint);font-size:12px}
+.tab.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(16,42,67,.1)}
+.ver{color:var(--faint);font-size:12px}
+
+/* stage */
+.group{margin-top:24px}
+.gt{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+.gt h3{margin:0;font-size:17px;font-weight:700;color:var(--ink)}
+.gt .no{color:var(--faint);font-size:13px;font-weight:600;letter-spacing:.04em}
+.gt .cnt{margin-left:auto;color:var(--faint);font-size:12.5px}
+
+/* card */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.card{display:flex;flex-direction:column;padding:14px 16px 10px;border:1px solid var(--line);border-radius:14px;background:#fff;transition:border-color .15s}
+.card:hover{border-color:#cfd7e3}
+.card.off .title,.card.off .id,.card.off .desc,.card.off .lv{opacity:.45}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+.top .title{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.id{flex:0 0 auto;padding:1px 7px;border-radius:6px;background:#f1f3f6;color:var(--sub);font-size:11.5px;font-weight:600;letter-spacing:.03em}
+.sw{position:relative;width:38px;height:22px;display:inline-block}
+.sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+.sw span{position:absolute;inset:0;border-radius:999px;background:#d5dae2;transition:background .15s}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.sw input:checked+span{background:var(--blue)}.sw input:checked+span::after{transform:translateX(16px)}
+.sw input:disabled{cursor:not-allowed}.sw input:disabled+span{opacity:.5}
+.title{font-size:15px;font-weight:600;line-height:1.45;color:var(--ink)}
+.desc{margin:0;min-height:0;color:var(--faint);font-size:12.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* thresholds: no box. Level pill (same style as the review pages) above a bare, underlined number. */
+.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px 0 2px}
+.lv{min-width:0}
+.lv label{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.lv label i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.lv.LOW label{color:var(--sky);background:var(--sky-bg)}
+.lv.MED label{color:var(--amber);background:var(--amber-bg)}
+.lv.HIGH label{color:var(--red);background:var(--red-bg)}
+.lv .val{display:flex;align-items:baseline;gap:4px;margin-top:6px;padding-left:2px}
+.lv .val small{color:var(--faint);font-size:13px}
+.lv input{width:46px;min-width:0;height:30px;padding:0 2px;border:0;border-bottom:1.5px solid #e1e5ec;border-radius:0;background:transparent;font-size:20px;font-weight:700;color:var(--ink);text-align:left;outline:none;-moz-appearance:textfield;transition:border-color .15s}
+.lv input:hover:not(:disabled){border-bottom-color:#c4ccd8}
+.lv input:focus{border-bottom-color:var(--blue)}
+.lv input::-webkit-outer-spin-button,.lv input::-webkit-inner-spin-button{opacity:.45}
+.lv input:disabled{cursor:not-allowed}
+.lv em{font-style:normal;color:var(--faint);font-size:12.5px}
+.levels.bad .lv input{border-bottom-color:var(--red);color:var(--red)}
+.fixed{display:flex;align-items:center;gap:8px;margin:10px 0 2px;min-height:52px;color:var(--faint);font-size:12.5px;line-height:1.5}
+.fixed b{flex:0 0 auto;padding:3px 10px;border-radius:999px;background:#fdeceb;color:var(--red);font-size:12px;font-weight:600}
+.fixed.pending b{background:#eef0f3;color:var(--faint)}
+
+/* footer: no bar, just text + actions */
+.cf{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;min-height:30px}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--faint)}
+.st.dirty{color:var(--amber)}.st.dirty::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.st.err{color:var(--red)}
+.acts{display:flex;align-items:center;gap:6px}
+.link{border:0;background:none;color:var(--faint);font-size:12.5px;padding:4px 8px;border-radius:7px}.link:hover{color:var(--blue);background:#f1f5fd}
+.save{height:28px;padding:0 14px;border:0;border-radius:8px;background:var(--blue);color:#fff;font-size:13px;font-weight:600}
+.save:disabled{background:#e3e7ee;color:#aab2bf;cursor:not-allowed}
+.empty{margin-top:60px;text-align:center;color:var(--faint)}
+.empty h3{margin:0 0 6px;color:var(--sub);font-size:16px;font-weight:600}
+.note-line{margin:30px 0 0;color:var(--faint);font-size:13px}
+.toast{position:fixed;left:50%;top:22px;transform:translateX(-50%);padding:10px 18px;background:#102a43;color:#fff;border-radius:10px;font-size:13px;z-index:9}
+.tag{position:fixed;right:14px;bottom:12px;padding:6px 12px;border-radius:8px;background:#102a43;color:#fff;font-size:12px;opacity:.9}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><b>关</b><div><strong>制卡智审</strong><small>辅助审核工作台</small></div></div>
+    <button class="nav">实时辅助审核</button><button class="nav">历史批量审核</button><button class="nav on">规则清单</button><button class="nav">风险名单</button><button class="nav">业务分析</button><button class="nav">设置</button>
+  </aside>
+  <main class="main">
+    <div class="bar"><div class="tabs" id="tabs"></div><div class="ver">规则版本 5.1.0 · 阈值保存后用于下一次审核</div></div>
+    <div id="list"></div>
+  </main>
+</div>
+<div class="tag">简约卡片版预览 · 模拟保存，未改动项目文件</div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const STAGES=[['AGENT','经办人审核'],['COMPANY','公司审核'],['OPERATOR','操作员审核']];
+const T=(a,b=5,c=10)=>({low:a,medium:b,high:c});
+const D1='计数包含当前申请单，证件号跨经办人、法人及全部操作员比对';
+const RULES=[
+ {id:'B-A01',name:'经办人·黑名单用户',stage:'AGENT',bt:'NEW',fixed:true,hint:'由风险名单自动判定',desc:'经办人证件号命中用户黑名单，直接判定为高风险'},
+ {id:'N-A01',name:'经办人·一人多号',stage:'AGENT',bt:'NEW',unit:'个',desc:'同一经办人使用多个手机号；'+D1,th:T(3)},
+ {id:'N-A02',name:'经办人·一号多人',stage:'AGENT',bt:'NEW',unit:'人',desc:'同一手机号对应多名经办人；'+D1,th:T(3)},
+ {id:'N-A03',name:'经办人·一人多企',stage:'AGENT',bt:'NEW',unit:'家',desc:'同一经办人办理多家企业；'+D1,th:T(3)},
+ {id:'N-C08',name:'企业登记与经营司法风险',stage:'COMPANY',bt:'NEW',fixed:true,hint:'审核时查询企查查，任一风险命中',desc:'登记注销、未移出的经营异常、失信记录或被执行记录，任一项命中即为高风险'},
+ {id:'B-C01',name:'法人·黑名单用户',stage:'COMPANY',bt:'NEW',fixed:true,hint:'由风险名单自动判定',desc:'法人证件号命中用户黑名单，直接判定为高风险'},
+ {id:'B-C02',name:'企业·黑名单公司',stage:'COMPANY',bt:'NEW',fixed:true,hint:'由风险名单自动判定',desc:'统一社会信用代码命中公司黑名单，直接判定为高风险'},
+ {id:'B-C03',name:'企业地址·黑名单地区',stage:'COMPANY',bt:'NEW',fixed:true,hint:'由风险名单自动判定',desc:'企业地址所在地区命中地区黑名单，直接判定为高风险'},
+ {id:'N-C01',name:'法人·一人多企',stage:'COMPANY',bt:'NEW',unit:'家',desc:'同一法人对应多家企业；'+D1,th:T(3)},
+ {id:'N-C02',name:'企业·同址多企（企业地址）',stage:'COMPANY',bt:'NEW',unit:'家',desc:'使用企业地址，归并同一园区或楼栋，按企业统一社会信用代码去重；计数包含当前申请单',th:T(2)},
+ {id:'N-C04',name:'不同企业对应同一个经营地址',stage:'COMPANY',bt:'NEW',unit:'家',desc:'按完整企业地址精确比对，保留门牌、楼栋和房号',th:T(2)},
+ {id:'N-C05',name:'法人·一人多号',stage:'COMPANY',bt:'NEW',unit:'个',desc:'同一法人使用多个手机号；'+D1,th:T(3)},
+ {id:'N-C06',name:'法人·一号多人',stage:'COMPANY',bt:'NEW',unit:'人',desc:'同一手机号对应多名法人；'+D1,th:T(3)},
+ {id:'N-C07',name:'法人×经办人·交叉多企',stage:'COMPANY',bt:'NEW',unit:'家',desc:'两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重',th:T(2)},
+ {id:'B-O01',name:'操作员·黑名单用户',stage:'OPERATOR',bt:'NEW',fixed:true,hint:'由风险名单自动判定',desc:'操作员证件号命中用户黑名单，直接判定为高风险'},
+ {id:'N-O01',name:'操作员·一人多企',stage:'OPERATOR',bt:'NEW',unit:'家',desc:'同一操作员办理多家企业；'+D1,th:T(3)},
+ {id:'N-O04',name:'操作员·一人多号',stage:'OPERATOR',bt:'NEW',unit:'个',desc:'同一操作员使用多个手机号；'+D1,th:T(3)},
+ {id:'N-O05',name:'操作员·一号多人',stage:'OPERATOR',bt:'NEW',unit:'人',desc:'同一手机号对应多名操作员；'+D1,th:T(3)},
+ {id:'N-O06',name:'操作员×法人·交叉多企',stage:'OPERATOR',bt:'NEW',unit:'家',desc:'两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重',th:T(2)},
+ {id:'N-O07',name:'操作员×经办人·交叉多企',stage:'OPERATOR',bt:'NEW',unit:'家',desc:'两名不同人员在指定角色正向或交换办理，按申请单、企业信用代码去重',th:T(2)},
+ {id:'C-01',name:'制卡后短期内申请注销',stage:'COMPANY',bt:'CANCEL',pending:true,desc:'制卡后短期内申请注销的企业'},
+ {id:'C-02',name:'企业工商注销状态核验',stage:'COMPANY',bt:'CANCEL',pending:true,desc:'核验企业工商注销状态'},
+].map(r=>({enabled:!r.pending,...r,saved:r.th?{...r.th}:null,draft:r.th?{...r.th}:null}));
+RULES.find(r=>r.id==='N-C06').enabled=false;
+const BT=[['NEW','新办业务'],['REPLACE','补办业务'],['CANCEL','注销业务'],['CHANGE','变更业务']];
+let bt='NEW';
+const defaults=r=>({low:['N-C02','N-C04','N-C07','N-O06','N-O07'].includes(r.id)?2:3,medium:5,high:10});
+const isDirty=r=>r.th&&['low','medium','high'].some(k=>Number(r.draft[k])!==r.saved[k]);
+function validate(r){const v=['low','medium','high'].map(k=>Number(r.draft[k]));
+  if(!v.every(x=>Number.isInteger(x)&&x>0))return '请输入正整数';
+  if(!(v[0]<v[1]&&v[1]<v[2]))return '须满足 低 < 中 < 高';return ''}
+function card(r){
+  const dirty=isDirty(r),err=dirty?validate(r):'';
+  let mid,foot;
+  if(r.th){
+    mid=`<div class="levels ${err?'bad':''}">${[['low','低风险','LOW'],['medium','中风险','MED'],['high','高风险','HIGH']].map(([k,l,c])=>`<div class="lv ${c}"><label><i></i>${l}</label><div class="val"><small>≥</small><input type="number" min="1" step="1" value="${esc(r.draft[k])}" data-id="${r.id}" data-k="${k}" ${r.enabled?'':'disabled'} aria-label="${esc(r.name)}${l}阈值"/><em>${r.unit}</em></div></div>`).join('')}</div>`;
+    foot=`<div class="st ${err?'err':dirty?'dirty':''}">${err?esc(err):dirty?'未保存':''}</div><div class="acts"><button class="link" data-reset="${r.id}">恢复默认</button>${dirty?`<button class="save" data-save="${r.id}" ${err?'disabled':''}>保存</button>`:''}</div>`;
+  }else if(r.pending){
+    mid=`<div class="fixed pending"><b>待完善</b>当前暂不参与审核</div>`;foot='<div></div>';
+  }else{
+    mid=`<div class="fixed"><b>固定高风险</b>${esc(r.hint)}</div>`;foot='<div></div>';
+  }
+  return `<article class="card ${r.enabled?'':'off'}"><div class="top"><span class="id">${r.id}</span><h4 class="title" title="${esc(r.name)}">${esc(r.name)}</h4><label class="sw"><input type="checkbox" data-toggle="${r.id}" ${r.enabled?'checked':''} ${r.pending?'disabled':''} aria-label="启用${esc(r.name)}"/><span></span></label></div><p class="desc" title="${esc(r.desc||'')}">${esc(r.desc||'')}</p>${mid}<div class="cf">${foot}</div></article>`;
+}
+function render(){
+  $('#tabs').innerHTML=BT.map(([k,l])=>`<button class="tab ${k===bt?'on':''}" data-bt="${k}">${l}<em>${RULES.filter(r=>r.bt===k).length}</em></button>`).join('');
+  const all=RULES.filter(r=>r.bt===bt),label=BT.find(x=>x[0]===bt)[1];
+  if(!all.length){$('#list').innerHTML=`<div class="empty"><h3>暂无${label.replace('业务','')}审核规则</h3><p>该业务的审核规则尚未实现，规则上线后会显示在这里。</p></div>`;return}
+  const groups=bt==='NEW'?STAGES:[['COMPANY','公司审核']];
+  const intro=all.every(r=>r.pending)?`<p class="note-line">以下为预留规则，审核功能待完善。</p>`:'';
+  $('#list').innerHTML=intro+groups.map(([k,nm],i)=>{
+    const rs=all.filter(r=>r.stage===k);if(!rs.length)return '';
+    const en=rs.filter(r=>r.enabled&&!r.pending).length;
+    return `<section class="group"><div class="gt">${bt==='NEW'?`<span class="no">0${i+1}</span>`:''}<h3>${nm}</h3><span class="cnt">${en} / ${rs.length} 项启用</span></div><div class="grid">${rs.map(card).join('')}</div></section>`}).join('');
+}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),1600)}
+const nums=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,Number(v)]));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-bt]');if(b){bt=b.dataset.bt;render()}});
+$('#list').addEventListener('click',async e=>{
+  const rs=e.target.closest('[data-reset]');if(rs){const r=RULES.find(x=>x.id===rs.dataset.reset);r.draft=defaults(r);toast('已填入默认值，保存后生效');return render()}
+  const sv=e.target.closest('[data-save]');if(sv){const r=RULES.find(x=>x.id===sv.dataset.save);await wait(200);r.saved=nums(r.draft);r.draft={...r.saved};toast('规则设置已保存');render()}
+});
+$('#list').addEventListener('change',async e=>{
+  const t=e.target.closest('[data-toggle]');if(t){const r=RULES.find(x=>x.id===t.dataset.toggle);await wait(150);r.enabled=t.checked;toast(t.checked?'规则已启用':'规则已停用');render()}
+});
+$('#list').addEventListener('input',e=>{
+  const i=e.target.closest('[data-k]');if(!i)return;const r=RULES.find(x=>x.id===i.dataset.id);r.draft[i.dataset.k]=i.value;
+  const pos=i.selectionStart,y=$('.main').scrollTop;render();$('.main').scrollTop=y;
+  const n=document.querySelector(`[data-id="${r.id}"][data-k="${i.dataset.k}"]`);if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch{}}
+});
+if(location.hash==='#demo'){RULES.find(r=>r.id==='N-A03').draft={low:3,medium:6,high:12};RULES.find(r=>r.id==='N-C01').draft={low:5,medium:5,high:10}}
+render();
+</script>
+</body>
+</html>
