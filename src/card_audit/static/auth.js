@@ -1,3 +1,12 @@
+/* 密码规则的展示判断，纯函数便于测试；校验与提交逻辑不在这里。 */
+function passwordRuleState(current, next, confirmation) {
+  return {
+    length: next.length >= 8,
+    match: next.length > 0 && next === confirmation,
+    different: next.length > 0 && next !== current,
+  };
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const logout = document.querySelector('#logoutButton');
   if (logout) {
@@ -18,15 +27,38 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const feedback = document.querySelector('#accountPasswordFeedback');
   const submit = document.querySelector('#saveAccountPassword');
+  const currentInput = document.querySelector('#currentPassword');
+  const newInput = document.querySelector('#newPassword');
+  const confirmInput = document.querySelector('#confirmPassword');
+
+  /* 只做提示：提交校验与接口调用保持原样。 */
+  const ruleItems = {
+    length: document.querySelector('#pwRuleLength'),
+    match: document.querySelector('#pwRuleMatch'),
+    different: document.querySelector('#pwRuleDifferent'),
+  };
+  function renderPasswordRules() {
+    const current = currentInput ? currentInput.value : '';
+    const next = newInput ? newInput.value : '';
+    const confirmation = confirmInput ? confirmInput.value : '';
+    const marks = passwordRuleState(current, next, confirmation);
+    for (const [key, item] of Object.entries(ruleItems)) {
+      if (item) item.classList.toggle('ok', marks[key]);
+    }
+  }
+  for (const input of [currentInput, newInput, confirmInput]) {
+    if (input) input.addEventListener('input', renderPasswordRules);
+  }
+  renderPasswordRules();
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
 
-    const currentPassword = document.querySelector('#currentPassword').value;
-    const newPassword = document.querySelector('#newPassword').value;
-    const confirmPassword = document.querySelector('#confirmPassword').value;
-    feedback.className = 'integration-feedback';
+    const currentPassword = currentInput.value;
+    const newPassword = newInput.value;
+    const confirmPassword = confirmInput.value;
+    feedback.className = 'st-feedback';
 
     if (newPassword !== confirmPassword) {
       feedback.textContent = '两次输入的新密码不一致。';

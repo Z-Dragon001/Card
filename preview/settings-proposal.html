@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>设置（数据对齐 / 模型配置 / 企查查配置 / 账号安全）· 优化方案预览</title>
+<style>
+:root{--blue:#2f62d9;--blue-soft:#eaf2ff;--ink:#1d2939;--sub:#667085;--faint:#98a2b3;--line:#e8ecf2;--page:#f6f7f9;--red:#d64545;--red-bg:#fdeceb;--amber:#b06f22;--amber-bg:#fff3e4;--green:#2f8a5b;--green-bg:#e8f6ee}
+*{box-sizing:border-box}
+body{margin:0;background:#e9edf3;color:var(--ink);font:13px/1.55 "PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+.doc{max-width:1360px;min-width:1080px;margin:0 auto;padding:26px 28px 70px}
+.doc h1{margin:0 0 4px;font-size:20px}.doc .lead{margin:0 0 18px;color:var(--sub)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 18px;padding:10px 14px;border-radius:10px;background:#fff;border:1px solid var(--line);color:var(--sub);font-size:12.5px}
+.legend b{color:var(--ink)}
+
+/* ---------- app frame ---------- */
+.frame{display:grid;grid-template-columns:188px minmax(0,1fr);border-radius:16px;overflow:hidden;box-shadow:0 18px 60px rgba(20,43,77,.18);background:var(--page)}
+.side{background:linear-gradient(168deg,#0e2d49,#071827);color:#fff;padding:20px 12px;display:flex;flex-direction:column;gap:5px}
+.brand{display:flex;gap:10px;align-items:center;padding:0 8px 16px}.brand b{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--blue)}.brand small{display:block;opacity:.6;font-size:11px}
+.nav{display:block;width:100%;text-align:left;padding:9px 12px;border:0;border-radius:9px;background:none;color:#c9d6e4;font-size:13px}.nav.on{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.main{padding:18px 24px 28px;min-width:0;position:relative}
+.wrap{max-width:1080px;margin:0 auto}
+
+/* ---------- tabs ---------- */
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--line);margin:0 0 18px}
+.tab{position:relative;padding:8px 2px 12px;border:0;background:none;color:var(--sub);font-size:14px;font-weight:500}
+.tab.on{color:var(--blue);font-weight:700}.tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--blue);border-radius:2px}
+.page{display:none}.page.on{display:block}
+
+/* ---------- primitives ---------- */
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;margin:0 0 16px}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 20px 0}
+.card-h:last-child{padding-bottom:16px}.card-h h2{margin:0;font-size:15px}.card-h p{margin:2px 0 0;color:var(--sub);font-size:12.5px}
+.card-b{padding:16px 20px 18px}
+.sec-t{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px;font-size:13px;font-weight:700}.sec-t small{color:var(--faint);font-weight:400;font-size:12px}
+.hr{height:1px;background:var(--line);margin:18px 0}
+.btn{height:34px;padding:0 15px;border-radius:9px;border:1px solid #d9e0ea;background:#fff;font-size:13px;font-weight:600;color:#344054;white-space:nowrap}
+.btn.pri{border-color:var(--blue);background:var(--blue);color:#fff}
+.btn.sm{height:28px;padding:0 11px;font-size:12.5px}
+.btn.txt{border:0;background:none;color:var(--blue);padding:0 8px}
+.btn.dng{color:var(--red);border-color:#f0c9c6}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;background:#f1f3f6;color:var(--sub);font-size:12px;font-weight:600;white-space:nowrap}
+.pill.dot::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--green-bg);color:var(--green)}.pill.warn{background:var(--amber-bg);color:var(--amber)}.pill.err{background:var(--red-bg);color:var(--red)}.pill.info{background:var(--blue-soft);color:var(--blue)}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:#e9edf2}
+.seg button{padding:6px 16px;border:0;border-radius:8px;background:none;color:var(--sub);font-weight:600}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(16,42,67,.12)}
+.grid{display:grid;gap:14px 16px}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.wide{grid-column:1/-1}
+.f{min-width:0}.f>label,.f>.lb{display:block;margin:0 0 5px;color:#475467;font-size:12.5px;font-weight:600}
+.in{display:flex;align-items:center;height:36px;border:1px solid #d9e0ea;border-radius:9px;background:#fff;padding:0 11px;gap:8px}
+.in:focus-within{border-color:var(--blue);box-shadow:0 0 0 3px #2f62d91f}
+.in input,.in select{flex:1;min-width:0;border:0;outline:0;background:none;height:34px}
+.in .u{color:var(--faint);font-size:12px;white-space:nowrap}.in .h{color:var(--blue);font-size:12px;white-space:nowrap;font-weight:600}
+.in.ro{background:#f7f9fb}
+.f small{display:block;margin-top:5px;color:var(--faint);font-size:12px;line-height:1.5}
+.switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer}
+.switch input{appearance:none;width:36px;height:20px;border-radius:999px;background:#cfd6e2;position:relative;transition:.15s;margin:0}
+.switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch input:checked{background:var(--blue)}.switch input:checked::after{left:18px}
+.switch b{font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips label{cursor:pointer}.chips input{position:absolute;opacity:0;pointer-events:none}
+.chips span{display:inline-block;padding:5px 14px;border-radius:999px;border:1px solid #d9e0ea;background:#fff;color:var(--sub);font-size:12.5px;font-weight:600}
+.chips input:checked+span{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.note{display:flex;gap:8px;padding:10px 12px;border-radius:10px;background:#f7f9fc;color:var(--sub);font-size:12.5px;line-height:1.65}
+.note.warn{background:var(--amber-bg);color:var(--amber)}.note.ok{background:var(--green-bg);color:var(--green)}
+.kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kv>div{padding:11px 14px;border-radius:11px;background:#f7f9fc}.kv small{display:block;color:var(--faint);font-size:11.5px}.kv b{display:block;margin-top:1px;font-size:14px;overflow-wrap:anywhere}
+.bar{height:6px;border-radius:3px;background:#eef1f5;overflow:hidden}.bar i{display:block;height:100%;background:var(--blue);border-radius:3px}
+.savebar{position:sticky;bottom:12px;display:none;align-items:center;justify-content:space-between;gap:14px;margin:0 0 16px;padding:10px 14px 10px 18px;border-radius:12px;background:#1d2939;color:#fff;box-shadow:0 10px 30px rgba(20,43,77,.3)}
+.savebar.on{display:flex}.savebar span{font-size:13px}.savebar .btn{height:32px}.savebar .btn:not(.pri){background:transparent;border-color:#475467;color:#fff}
+table{width:100%;border-collapse:collapse}
+th{padding:10px 14px;background:#f7f9fc;color:var(--sub);font-size:12px;font-weight:600;text-align:left;white-space:nowrap}
+td{padding:11px 14px;border-bottom:1px solid #f0f2f6;font-size:12.5px}
+tr:last-child td{border-bottom:0}
+.tw{border:1px solid var(--line);border-radius:11px;overflow:hidden}
+</style>
+</head>
+<body>
+<div class="doc">
+<h1>设置 · 优化方案预览</h1>
+<p class="lead">示例页，数据为模拟，未改动项目代码。下方框内是优化后的四个设置子页，可切换标签与部分交互；框外是逐页的「现状问题 → 改法 → 对应代码」分析。</p>
+<div class="legend"><span><b>范围</b>　只改布局与视觉</span><span><b>后端</b>　不改，沿用现有接口与字段</span><span><b>保持不变</b>　所有控件 id、URL 锚点 #settings/…、保存逻辑与轮询</span></div>
+
+<div class="frame">
+<aside class="side"><div class="brand"><b>卡</b><div>卡片审核<small>辅助系统</small></div></div>
+<button class="nav">实时辅助审核</button><button class="nav">历史批量审核</button><button class="nav">规则清单</button><button class="nav">风险名单</button><button class="nav">数据分析</button><button class="nav on">设置</button></aside>
+<main class="main"><div class="wrap">
+<nav class="tabs" id="tabs"><button class="tab on" data-t="data">数据对齐</button><button class="tab" data-t="models">模型配置</button><button class="tab" data-t="qcc">企查查配置</button><button class="tab" data-t="account">账号安全</button></nav>
+
+<!-- =================== 数据对齐 =================== -->
+<style>
+.stat{padding:0;overflow:hidden}
+.stat-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px}
+.stat-l{display:flex;align-items:center;gap:14px}.stat-l h2{margin:0;font-size:16px}.stat-l p{margin:1px 0 0;color:var(--sub);font-size:12.5px}
+.acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.acts .vr{width:1px;height:20px;background:var(--line);margin:0 4px}
+.now{display:flex;align-items:center;gap:8px;padding:9px 20px;background:#f7f9fc;border-top:1px solid var(--line);color:var(--sub);font-size:12.5px}
+.now .sp{flex:1}.now .acts{gap:0}.now i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px #2f8a5b24}
+.mets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--line)}
+.mets>div{padding:14px 20px;border-left:1px solid var(--line)}.mets>div:first-child{border-left:0}
+.mets small{display:block;color:var(--faint);font-size:12px}.mets b{display:block;margin:2px 0 1px;font-size:24px;font-weight:800;letter-spacing:-.02em}
+.mets em{display:block;font-style:normal;color:var(--faint);font-size:11.5px}.mets .bar{margin:7px 0 4px}
+.mets .warn b{color:var(--amber)}
+.sub-seg{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
+.grp{border:1px solid var(--line);border-radius:12px;padding:14px 16px 6px;background:#fcfdfe}.grp h4{margin:0 0 10px;font-size:13px}.grp h4 small{color:var(--faint);font-weight:400;margin-left:6px}
+.grp .f{margin-bottom:12px}
+.cov-top{display:grid;grid-template-columns:auto 1fr;gap:6px 20px;align-items:center;margin-bottom:16px}
+.cov-top b{font-size:22px}.cov-top span{color:var(--sub);font-size:12.5px}
+.matrix th,.matrix td{text-align:center;padding:9px 6px}.matrix th:first-child,.matrix td:first-child{text-align:left;padding-left:14px;font-weight:600}
+.cell{display:inline-flex;flex-direction:column;align-items:center;gap:1px;min-width:52px;padding:4px 6px;border-radius:8px;font-size:12px;font-weight:600}
+.cell small{font-size:10.5px;font-weight:500;opacity:.75}
+.cell.ok{background:var(--green-bg);color:var(--green)}.cell.wait{background:#eef1f5;color:var(--sub)}.cell.err{background:var(--amber-bg);color:var(--amber)}.cell.off{color:#c3cad6;font-weight:400}
+.key{display:flex;gap:16px;margin:12px 0 0;color:var(--sub);font-size:12px}.key i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.rec-f{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:0 0 14px}.rec-f .f{width:auto}.rec-f .in{width:150px}
+</style>
+<section class="page on" id="p-data">
+<div class="card stat">
+ <div class="stat-top">
+  <div class="stat-l"><span class="pill ok dot">正在同步</span><div><h2>数据对齐</h2><p>正在同步，已登录 · 最近心跳 12-11 08:30</p></div></div>
+  <div class="acts"><button class="btn pri" disabled>启动同步</button><button class="btn">停止同步</button></div>
+ </div>
+ <div class="now"><i></i><span>当前任务：新办 · 已处理 · 2026-11-13 · 第 3 页</span><span class="sp"></span><span class="acts"><button class="btn txt sm">立即对齐</button><button class="btn txt sm">重新登录</button><button class="btn txt sm">重试失败项</button><button class="btn txt sm">刷新状态</button></span></div>
+ <div class="mets">
+  <div><small>业务申请</small><b>14,580</b><em>当前数据库</em></div>
+  <div><small>资料待补</small><b>312</b><em>详情与操作员资料</em></div>
+  <div><small>待执行任务</small><b>41</b><em>含定期复核任务</em></div>
+  <div class="warn"><small>异常待重试</small><b>2</b><em>断点与旧资料保留</em></div>
+  <div><small>历史覆盖</small><b>72 / 98 <span style="font-size:12px;font-weight:500;color:var(--faint)">天</span></b><div class="bar"><i style="width:73%"></i></div><em>连续覆盖至 2026-11-12</em></div>
+ </div>
+</div>
+
+<div class="sub-seg"><div class="seg" id="dseg"><button class="on" data-d="cfg">同步配置</button><button data-d="cov">覆盖进度</button><button data-d="rec">运行记录</button></div><small style="color:var(--faint)">首次使用请先保存历史起始日期；关闭本页面不会停止同步。</small></div>
+
+<!-- 同步配置 -->
+<div class="dpane on" id="d-cfg">
+<div class="card"><div class="card-b" id="cfgForm">
+ <div class="sec-t">基本设置</div>
+ <div class="grid g3">
+  <div class="f"><label>首次历史起始日期</label><div class="in"><input type="date" value="2026-09-01"></div><small>启动前必填，历史补齐从此日期开始。</small></div>
+  <div class="f"><label>浏览器</label><div class="in"><select><option>Microsoft Edge</option><option>Google Chrome</option></select></div><small>下次启动时生效。</small></div>
+  <div class="f"><label class="lb">异常退出后自动恢复</label><label class="switch" style="height:36px"><input type="checkbox" checked><b>已开启</b></label><small>手动停止后不会自动启动。</small></div>
+ </div>
+ <div class="hr"></div>
+ <div class="sec-t">同步频率 <button class="btn txt sm">恢复默认频率</button></div>
+ <div class="grid g3" style="align-items:start">
+  <div class="grp"><h4>状态扫描<small>实时性</small></h4>
+   <div class="f"><label>活跃状态扫描</label><div class="in"><input type="number" value="60"><span class="u">秒</span><span class="h">= 1 分钟</span></div><small>已提交、受理中、制卡中。</small></div>
+   <div class="f"><label>其他流转状态扫描</label><div class="in"><input type="number" value="300"><span class="u">秒</span><span class="h">= 5 分钟</span></div><small>需提供介质、暂存、导入中、退单。</small></div>
+   <div class="f"><label>近期全状态补漏</label><div class="in"><input type="number" value="900"><span class="u">秒</span><span class="h">= 15 分钟</span></div><small>覆盖四类业务、九种状态。</small></div></div>
+  <div class="grp"><h4>回看与历史<small>补漏与断点续采</small></h4>
+   <div class="f"><label>近期回看天数</label><div class="in"><input type="number" value="3"><span class="u">天</span></div><small>包含今天，补抓快速流转的申请。</small></div>
+   <div class="f"><label>历史巡检周期</label><div class="in"><input type="number" value="86400"><span class="u">秒</span><span class="h">= 24 小时</span></div><small>积压任务持续轮巡。</small></div>
+   <div class="f"><label>恢复重叠回看天数</label><div class="in"><input type="number" value="1"><span class="u">天</span></div><small>中断日期从首页重扫，旧未结申请持续跟踪。</small></div></div>
+  <div class="grp"><h4>资料刷新<small>详情与操作员</small></h4>
+   <div class="f"><label>活跃申请详情刷新</label><div class="in"><input type="number" value="300"><span class="u">秒</span><span class="h">= 5 分钟</span></div><small>资料变化时优先补齐。</small></div>
+   <div class="f"><label>已办结详情刷新</label><div class="in"><input type="number" value="86400"><span class="u">秒</span><span class="h">= 24 小时</span></div><small>已处理、强制办结定期复核。</small></div></div>
+  </div>
+ <div class="hr"></div>
+ <div class="sec-t">同步范围</div>
+ <div class="grid g2" style="grid-template-columns:1fr 2.2fr;align-items:start">
+  <div class="f"><span class="lb">业务范围</span><div class="chips"><label><input type="checkbox" checked><span>新办</span></label><label><input type="checkbox" checked><span>补办</span></label><label><input type="checkbox" checked><span>注销</span></label><label><input type="checkbox" checked><span>变更</span></label></div></div>
+  <div class="f"><span class="lb">状态范围</span><div class="chips"><label><input type="checkbox" checked><span>已处理</span></label><label><input type="checkbox" checked><span>受理中</span></label><label><input type="checkbox" checked><span>已提交</span></label><label><input type="checkbox" checked><span>制卡中</span></label><label><input type="checkbox"><span>需提供介质</span></label><label><input type="checkbox"><span>暂存</span></label><label><input type="checkbox"><span>导入中</span></label><label><input type="checkbox" checked><span>退单</span></label><label><input type="checkbox"><span>强制办结</span></label></div></div>
+ </div>
+ <details style="margin-top:18px"><summary style="cursor:pointer;color:var(--sub);font-weight:600">高级采集参数 <small style="color:var(--faint);font-weight:400">· 一般无需修改</small></summary>
+  <div class="grid g3" style="margin-top:12px">
+   <div class="f"><label>最小请求间隔</label><div class="in"><input value="1.5"><span class="u">秒</span></div></div><div class="f"><label>连续请求数量</label><div class="in"><input value="6"></div></div><div class="f"><label>批间停顿</label><div class="in"><input value="12"><span class="u">秒</span></div></div>
+   <div class="f"><label>每页数量</label><div class="in"><input value="100"></div></div><div class="f"><label>分区最大页数</label><div class="in"><input value="200"></div></div><div class="f"><label>连续失败重试次数</label><div class="in"><input value="3"></div><small>达到次数后转为低频重试，任务不会丢弃。</small></div>
+  </div></details>
+</div></div>
+<div class="savebar" id="dsave"><span>● 有未保存的更改（调度间隔不等于每张申请的固定同步延迟）</span><div style="display:flex;gap:8px"><button class="btn" id="dundo">放弃</button><button class="btn pri" id="dsub">保存配置</button></div></div>
+</div>
+
+<!-- 覆盖进度 -->
+<div class="dpane" id="d-cov" hidden>
+<div class="card"><div class="card-h"><div><h2>同步覆盖与资料进度</h2><p>起始 2026-09-01 · 已完成 72 / 98 天 · 连续覆盖至 2026-11-12</p></div><div style="text-align:right"><button class="btn">合并历史 Excel</button><div style="margin-top:4px;color:var(--faint);font-size:11.5px">保留已有申请，不会覆盖在线采集</div></div></div>
+ <div class="card-b"><div class="bar" style="height:8px;margin:2px 0 16px"><i style="width:73%"></i></div>
+ <div class="tw"><table class="matrix"><thead><tr><th>业务 / 状态</th><th>已处理</th><th>受理中</th><th>已提交</th><th>制卡中</th><th>需提供介质</th><th>暂存</th><th>导入中</th><th>退单</th><th>强制办结</th></tr></thead><tbody>
+ <tr><td>新办</td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td></tr>
+ <tr><td>补办</td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell wait">待核对</span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td></tr>
+ <tr><td>注销</td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell err">待重试</span></td><td><span class="cell off">未纳入</span></td></tr>
+ <tr><td>变更</td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell ok">已核对<small>08:12</small></span></td><td><span class="cell off">未纳入</span></td></tr>
+ </tbody></table></div>
+ <div class="key"><span><i style="background:var(--green-bg);border:1px solid #bfe4cf"></i>已核对（显示最近成功时间）</span><span><i style="background:#eef1f5"></i>待核对</span><span><i style="background:var(--amber-bg);border:1px solid #f0d4ad"></i>待重试</span><span><i style="background:#fff;border:1px dashed #c3cad6"></i>未纳入同步范围</span></div>
+ <div class="note" style="margin-top:14px">范围仅限当前登录卡及机构权限可见的数据。历史未补齐或资料待补时，审核会提示待核验；已保存的审核结论不会被同步覆盖。</div></div></div>
+</div>
+
+<!-- 运行记录 -->
+<div class="dpane" id="d-rec" hidden>
+<div class="card"><div class="card-h"><div class="seg" id="rseg"><button class="on">运行日志</button><button>运行任务</button><button>状态变化</button></div><button class="btn txt">刷新记录</button></div>
+ <div class="card-b">
+  <div class="rec-f">
+   <div class="f"><label>日期范围</label><div style="display:flex;align-items:center;gap:6px"><div class="in"><input type="date"></div>至<div class="in"><input type="date"></div></div></div>
+   <div class="f"><label>日志级别</label><div class="in" style="width:130px"><select><option>全部级别</option><option>运行信息</option><option>异常与重试</option></select></div></div>
+   <div class="f"><label>运行序号</label><div class="in" style="width:110px"><input placeholder="全部运行"></div></div>
+   <button class="btn pri">查询</button></div>
+  <div class="tw"><table><thead><tr><th>时间</th><th>类型</th><th>运行序号</th><th>记录</th></tr></thead><tbody>
+   <tr><td>12-11 08:12</td><td><span class="pill">运行信息</span></td><td>7</td><td>新办 已处理 2026-11-13 第 3 页完成</td></tr>
+   <tr><td>12-11 08:09</td><td><span class="pill warn">异常与重试</span></td><td>7</td><td>请求超时，已安排重试</td></tr>
+   <tr><td>12-11 08:03</td><td><span class="pill">运行信息</span></td><td>7</td><td>登录成功，开始同步</td></tr></tbody></table></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;color:var(--faint);font-size:12px"><span>共 128 条</span><span><button class="btn sm" disabled>上一页</button> 　1 / 7　 <button class="btn sm">下一页</button></span></div>
+ </div></div>
+</div>
+</section>
+
+<!-- =================== 模型配置 =================== -->
+<style>
+.src{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
+.srcnote{color:var(--faint);font-size:12px}
+.run{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.run-l{display:flex;align-items:center;gap:14px}.run-l .ic{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--blue-soft);color:var(--blue);font-weight:800}
+.run-l h2{margin:0;font-size:16px}.run-l p{margin:1px 0 0;color:var(--sub);font-size:12.5px}
+.empty{padding:22px;text-align:center;color:var(--sub)}.empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:2px}
+.steps{list-style:none;margin:0;padding:0}
+.step{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;padding:0 0 18px}
+.step::before{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;background:var(--line)}.step:last-child::before{display:none}.step:last-child{padding-bottom:0}
+.no{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#eef1f5;color:var(--faint);font-weight:700;font-size:13px;z-index:1}
+.step.done .no{background:var(--green);color:#fff}.step.cur .no{background:var(--blue);color:#fff;box-shadow:0 0 0 5px #2f62d92a}
+.step.done::before{background:#b9dfca}
+.sh{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px}.sh h3{margin:0;font-size:14px}.sh .r{display:flex;align-items:center;gap:8px}
+.step.lock h3{color:var(--faint)}
+.sb{margin-top:10px}
+.kv2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;font-size:12.5px}.kv2 div{display:flex;gap:8px}.kv2 small{color:var(--faint);min-width:72px}
+.row2+.grid{margin-top:6px}.row2{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.task{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;background:var(--blue-soft);color:var(--blue);margin-bottom:14px}.task .bar{flex:1;background:#cfe0ff}
+.flow{display:flex;gap:0;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}.flow>div{flex:1;padding:10px 14px;border-left:1px solid var(--line);font-size:12.5px;color:var(--faint)}.flow>div:first-child{border-left:0}.flow b{display:block;color:var(--sub);font-size:13px}.flow .on{background:var(--blue-soft);color:var(--blue)}.flow .on b{color:var(--blue)}.flow .okk{color:var(--green)}.flow .okk b{color:var(--green)}
+</style>
+<section class="page" id="p-models">
+ <div class="src"><div class="seg" id="sseg"><button class="on" data-s="local">本地部署</button><button data-s="ext">外部 API</button></div>
+  <span class="srcnote">演示状态 <select id="mstate" style="margin-left:6px;border:1px solid #d9e0ea;border-radius:8px;padding:4px 8px;background:#fff"><option value="a">已部署并运行</option><option value="b">首次部署（尚未部署）</option></select>　<button class="btn txt sm">重新读取配置</button></span></div>
+
+ <div id="m-local">
+  <div class="card"><div class="card-b" id="m-run-a">
+   <div class="run"><div class="run-l"><span class="ic">LLM</span><div><h2>本地模型 · qwen-14b</h2><p>当前审核来源：本地部署 · 新审核自动使用此模型</p></div></div>
+    <div class="acts"><span class="pill ok dot">运行中</span><button class="btn pri" disabled>启动模型</button><button class="btn">停止模型</button><button class="btn">测试生成</button></div></div>
+   <div class="kv" style="margin-top:16px"><div><small>运行设备</small><b>昇腾 NPU 0 · CANN</b></div><div><small>上下文长度</small><b>4,096 tokens</b></div><div><small>同时生成请求数</small><b>1</b></div><div><small>正在生成的请求</small><b>0</b></div></div>
+   <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:16px;flex-wrap:wrap"><label class="switch"><input type="checkbox"><b>随审核系统启动模型</b></label><span style="color:var(--faint);font-size:12px">停止时等待当前生成请求结束，模型文件会保留。</span></div>
+   <details style="margin-top:12px"><summary style="cursor:pointer;color:var(--sub)">运行日志</summary><pre style="margin:8px 0 0;padding:12px;border-radius:9px;background:#f3f6fb;font-size:12px;color:var(--sub)">暂无日志</pre></details>
+  </div>
+  <div class="card-b empty" id="m-run-b" hidden><b>尚未部署模型</b>请先在下方完成设备检测、组件安装和模型选择。</div></div>
+
+  <div class="card"><div class="card-h"><div><h2 id="dep-t">更换或重新部署模型</h2><p>按步骤完成；前一步通过后，后一步才会开放。</p></div><div class="acts"><span class="pill" id="dep-pill">已部署，可跳过</span><button class="btn sm" id="dep-toggle">展开步骤</button></div></div>
+   <div class="card-b" id="dep-body" hidden><ol class="steps" id="steps">
+    <li class="step done"><span class="no">✓</span><div><div class="sh"><h3>检测硬件</h3><div class="r"><span class="pill ok">已检测</span><button class="btn sm">重新检测</button></div></div>
+      <div class="sb kv2"><div><small>检测主机</small>audit-srv · Linux</div><div><small>处理器</small>鲲鹏 920 · 64 核</div><div><small>内存可用</small>182 / 256 GB</div><div><small>昇腾 NPU</small>NPU 0 · 可用 54 / 64 GB</div><div><small>CANN</small>Toolkit 8.0</div><div><small>模型目录空间</small>412 GB</div></div></div></li>
+    <li class="step done"><span class="no">✓</span><div><div class="sh"><h3>运行组件</h3><div class="r"><span class="pill ok" id="rt-pill">已就绪 · b4521</span></div></div>
+      <div class="sb row2"><div class="f"><label>运行组件类型</label><div class="in"><select><option>昇腾 CANN（Linux）</option><option>CPU</option><option>NVIDIA CUDA</option></select></div><small>系统自动匹配 Windows / Linux，安装位置由系统管理。</small></div><button class="btn" id="rt-btn" style="margin-bottom:22px">重新安装</button></div></div></li>
+    <li class="step cur"><span class="no">3</span><div><div class="sh"><h3>选择模型与参数</h3></div>
+      <div class="sb"><div class="row2"><div class="f"><label>模型文件</label><div class="in"><select><option>请选择模型</option><option>qwen-14b-q4_k_m.gguf · 8.9 GB</option></select></div><small>将单文件 GGUF 放入 models 文件夹（支持子目录）后刷新；已过滤词表、损坏及分片文件。</small></div><button class="btn" style="margin-bottom:22px">刷新模型列表</button></div>
+      <div class="grid g3"><div class="f"><label>模型名称</label><div class="in"><input value="local-model"></div></div><div class="f"><label>推理设备</label><div class="in"><select><option>昇腾 NPU</option><option>CPU</option><option>NVIDIA GPU</option></select></div></div><div class="f"><label>NPU 逻辑序号</label><div class="in"><input type="number" value="0"></div></div>
+       <div class="f"><label>每个请求的上下文长度</label><div class="in"><select><option>4,096 tokens</option><option>8,192 tokens</option></select></div></div><div class="f"><label>同时生成请求数</label><div class="in"><input type="number" value="1"></div><small>越大越占内存和显存，建议从 1 开始。</small></div><div class="f"><label>本机服务端口</label><div class="in"><input type="number" value="8091"></div></div></div></div></div></li>
+    <li class="step lock"><span class="no">4</span><div><div class="sh"><h3>部署并验证</h3><div class="r"><button class="btn pri" disabled>部署并验证</button></div></div>
+      <div class="sb" style="color:var(--faint);font-size:12.5px">选定模型文件后可用。部署前会复查资源；完成临时启动与生成检查后，模型保持停止，需在上方「启动模型」。</div></div></li>
+   </ol></div></div>
+ </div>
+
+ <div id="m-ext" hidden>
+  <div class="flow"><div class="okk"><b>① 填写并保存草稿</b>不影响当前审核来源</div><div class="on"><b>② 测试连接</b>发起一个短请求，可能消耗额度</div><div><b>③ 保存并启用</b>测试通过后才能点击</div></div>
+  <div class="card"><div class="card-h"><div><h2>外部模型 API</h2><p>接入支持 OpenAI 兼容协议的服务。</p></div><span class="pill">未保存</span></div>
+   <div class="card-b"><div class="grid g2">
+    <div class="f"><label>配置名称</label><div class="in"><input value="外部模型"></div></div><div class="f"><label>模型名称</label><div class="in"><input placeholder="服务商的模型标识"></div></div>
+    <div class="f wide"><label>API 基础地址</label><div class="in"><input placeholder="https://example.com/v1"></div></div>
+    <div class="f"><label>API Key</label><div class="in"><input type="password" placeholder="留空保留已保存密钥"><span class="pill ok" style="padding:0 8px">已保存</span></div><small>不会回显密钥。<label style="color:var(--red);cursor:pointer"><input type="checkbox" style="vertical-align:-2px"> 保存时清除已保存密钥</label></small></div>
+    <div class="grid g2" style="gap:14px"><div class="f"><label>请求超时</label><div class="in"><input type="number" value="60"><span class="u">秒</span></div></div><div class="f"><label>同时生成请求数</label><div class="in"><input type="number" value="1"></div></div></div>
+    <div class="wide"><label class="switch"><input type="checkbox"><b>允许内网 HTTP 地址</b></label> <span style="color:var(--amber);font-size:12px;margin-left:8px">连接不加密，仅限内网</span></div>
+   </div>
+   <div class="note" style="margin-top:14px">默认脱敏身份证和电话；测试会发起一个短请求，可能消耗服务额度。</div>
+   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;flex-wrap:wrap"><span style="color:var(--faint);font-size:12.5px">测试通过后才能启用；改动任何字段都需重新测试。</span><div class="acts"><button class="btn">保存草稿</button><button class="btn">测试连接</button><button class="btn pri" disabled>保存并启用</button></div></div>
+  </div></div>
+ </div>
+</section>
+
+<!-- =================== 企查查配置 =================== -->
+<style>
+.qhead{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.qhead h2{margin:0;font-size:16px}.qhead p{margin:2px 0 0;color:var(--sub);font-size:12.5px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.keyf .in{padding-right:8px}.keyf .clr{margin-top:6px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--faint)}.keyf .clr label{color:var(--red);cursor:pointer}
+.api td:first-child b{font-weight:700}.api td small{color:var(--faint);margin-left:6px}
+.testbox{margin-top:16px;padding:14px 16px;border-radius:12px;background:#f7f9fc}
+.testbox .row{display:grid;grid-template-columns:220px minmax(0,1fr) auto;gap:12px;align-items:end}
+.res{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--green-bg);color:#256b47;font-size:12.5px;line-height:1.8}
+.res b{color:var(--green)}
+.acc{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.av{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,#2f62d9,#5a86ee);color:#fff;font-size:24px;font-weight:800}
+.chk{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:12.5px;color:var(--faint)}.chk li::before{content:"○";margin-right:8px}.chk li.ok{color:var(--green)}.chk li.ok::before{content:"●"}
+</style>
+<section class="page" id="p-qcc">
+ <div class="card"><div class="card-b">
+  <div class="qhead"><div><h2>企查查接入</h2><p>用于企业主体核验和经营风险核查　<span class="pill ok dot">已启用</span><span class="pill">API Key 已配置</span><span class="pill">Secret Key 已配置</span></p></div>
+   <div class="acts"><label class="switch"><input type="checkbox" checked><b>启用企业核验</b></label><button class="btn txt sm">重新读取配置</button></div></div>
+  <div class="hr"></div>
+  <div class="sec-t">凭据</div>
+  <div class="grid g2">
+   <div class="f keyf"><label>API Key</label><div class="in"><input type="password" placeholder="••••••••••••（留空保留）"><span class="pill ok" style="padding:0 8px">已配置</span></div><div class="clr"><label><input type="checkbox"> 清除 API Key</label><span>需先停用核验；对应审核项会显示待核验</span></div></div>
+   <div class="f keyf"><label>Secret Key</label><div class="in"><input type="password" placeholder="••••••••••••（留空保留）"><span class="pill ok" style="padding:0 8px">已配置</span></div><div class="clr"><label><input type="checkbox"> 清除 Secret Key</label></div></div>
+  </div>
+  <div class="sec-t" style="margin-top:20px">调用参数</div>
+  <div class="grid g3">
+   <div class="f"><label>请求超时</label><div class="in"><input type="number" value="20"><span class="u">秒</span></div></div>
+   <div class="f"><label>最大分页数</label><div class="in"><input type="number" value="100"><span class="u">页</span></div></div>
+   <div class="f"><label>普通查询缓存</label><div class="in"><input type="number" value="30"><span class="u">天</span></div><small>审核中的四项风险核验仍实时查询。</small></div>
+  </div>
+  <div class="note" style="margin-top:16px"><span>服务地址固定为 api.qichacha.com。<b style="color:var(--green)">保存配置不会发起查询，不产生费用。</b></span></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn pri">保存配置</button></div>
+ </div></div>
+
+ <div class="card"><div class="card-h"><div><h2>接口覆盖与测试</h2><p>单项测试通过不代表全部核验完成；测试使用当前表单凭据，只查询第一页。</p></div></div>
+  <div class="card-b"><div class="tw"><table class="api"><thead><tr><th>接口</th><th>用途</th><th>最近测试</th><th style="text-align:right">操作</th></tr></thead><tbody>
+   <tr><td><b>企业主体核验</b><small>2001</small></td><td><span class="pill info">审核必需</span></td><td><span class="pill">未测试</span></td><td style="text-align:right"><button class="btn sm">测试</button></td></tr>
+   <tr><td><b>经营异常</b><small>739</small></td><td><span class="pill info">审核必需</span></td><td><span class="pill ok">最近测试通过</span></td><td style="text-align:right"><button class="btn sm">测试</button></td></tr>
+   <tr><td><b>失信被执行人</b><small>740</small></td><td><span class="pill info">审核必需</span></td><td><span class="pill">未测试</span></td><td style="text-align:right"><button class="btn sm">测试</button></td></tr>
+   <tr><td><b>被执行人</b><small>741</small></td><td><span class="pill info">审核必需</span></td><td><span class="pill">未测试</span></td><td style="text-align:right"><button class="btn sm">测试</button></td></tr>
+   <tr><td><b>企业基本信息</b><small>410</small></td><td><span class="pill">手动查询</span></td><td><span class="pill">未测试</span></td><td style="text-align:right"><button class="btn sm">测试</button></td></tr></tbody></table></div>
+  <div class="testbox"><div class="row"><div class="f"><label>测试接口</label><div class="in"><select><option>经营异常 · 739</option><option>企业主体核验 · 2001</option></select></div></div><div class="f"><label>企业名称或统一社会信用代码</label><div class="in"><input value="湖北某某科技有限公司"></div></div><button class="btn pri">测试一次</button></div>
+   <div style="margin-top:8px"><span class="pill warn">可能计费</span> <span style="color:var(--faint);font-size:12px;margin-left:6px">点击行内「测试」会自动选中该接口</span></div>
+   <div class="res"><b>接口请求成功</b> · 业务状态 200 · 耗时 842 ms<br>请求单号 20261211083012… · 查询时间 2026-12-11 08:30 · 仅测试第一页，不代表完整风险核验。</div></div>
+ </div></div>
+</section>
+
+<!-- =================== 账号安全 =================== -->
+<section class="page" id="p-account">
+ <div class="acc">
+  <div class="card"><div class="card-b" style="text-align:center;padding:26px 20px"><div class="av" style="margin:0 auto 12px">R</div><h2 style="margin:0;font-size:17px">root</h2><p style="margin:3px 0 12px;color:var(--sub)">当前登录账户</p><span class="pill ok dot">账户已登录</span><div class="hr"></div><button class="btn" style="width:100%">退出登录</button></div></div>
+  <div class="card"><div class="card-h"><div><h2>修改登录密码</h2><p>更新密码后需要重新登录。</p></div></div>
+   <div class="card-b"><div style="max-width:460px;display:grid;gap:14px">
+    <div class="f"><label>当前密码</label><div class="in"><input type="password" id="op"></div></div>
+    <div class="f"><label>新密码</label><div class="in"><input type="password" id="np"></div></div>
+    <div class="f"><label>确认新密码</label><div class="in"><input type="password" id="cp"></div></div>
+    <ul class="chk" id="chk"><li id="c1">至少 8 个字符</li><li id="c2">两次输入的新密码一致</li><li id="c3">与当前密码不同</li></ul>
+    <div><button class="btn pri">保存新密码</button></div>
+   </div></div></div>
+ </div>
+</section>
+</div></main></div>
+
+<style>
+.an{margin-top:34px}.an h2{margin:0 0 4px;font-size:18px}.an .lead{margin:0 0 16px}
+.at{background:#fff;border:1px solid var(--line);border-radius:14px;margin:0 0 16px;overflow:hidden}
+.at h3{margin:0;padding:14px 18px;font-size:15px;border-bottom:1px solid var(--line);background:#fbfcfd;display:flex;justify-content:space-between;gap:10px}
+.at h3 small{color:var(--faint);font-weight:400;font-size:12.5px}
+.at table{table-layout:fixed}.at th{background:#fff;border-bottom:1px solid var(--line)}.at td{vertical-align:top;padding:12px 18px;line-height:1.7}
+.at td:nth-child(1){width:34%}.at td:nth-child(2){width:36%}.at td:nth-child(3){width:30%;color:var(--sub)}
+.at code{padding:1px 6px;border-radius:5px;background:#f1f3f6;font:12px ui-monospace,Menlo,monospace;color:#344054}
+.at tr:last-child td{border-bottom:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:1000px){.two{grid-template-columns:1fr}}
+.box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}.box h3{margin:0 0 8px;font-size:14.5px}.box ul{margin:0;padding-left:18px;color:#344054;line-height:1.85}
+</style>
+
+<div class="an">
+<h2>前后端对照分析</h2>
+<p class="lead">以下结论来自对 <code>index.html</code>（设置区块）、<code>settings.js</code>、<code>integrations.js</code>、<code>styles.css</code>、<code>integrations.css</code> 与后端 <code>/api/settings/*</code>、<code>/api/data-sync/*</code>、<code>/api/auth/*</code> 的阅读，并用真实样式渲染了现状页面逐项核对。</p>
+
+<div class="at"><h3>共性问题<small>四个子页都存在</small></h3><table><thead><tr><th>现状（代码位置）</th><th>优化</th><th>实现要点与约束</th></tr></thead><tbody>
+<tr><td>面板之间几乎没有间距：<code>styles.css:952</code> 的 <code>#settingsView &gt; .panel</code> 只匹配直接子元素，而数据对齐的面板嵌在 <code>#settingsDataPanel</code> 里，规则落空。</td><td>统一卡片间距 16px、圆角、标题层级。</td><td>新增 <code>settings.css</code>，选择器统一写成 <code>#settingsView .card</code> 一类，不依赖层级。</td></tr>
+<tr><td>字号杂乱：数据对齐页用 10–12px（<code>styles.css:949–1015</code>），模型/企查查页用 12–17px（<code>integrations.css</code>）。</td><td>统一三档：正文 13px、辅助 12px、标题 15–16px。按钮、胶囊、开关各一套。</td><td>旧的 <code>.sync-*</code>、<code>.integration-*</code> 规则迁移后删除，避免两套样式叠加。</td></tr>
+<tr><td>三个表单各自维护「未保存」状态：<code>syncDirty</code>（settings.js:97）、<code>modelDirty</code>、<code>qccDirty</code>（integrations.js），并有 <code>beforeunload</code> 提醒；但界面上只有一个小标签。</td><td>改动后底部出现吸底保存条：「有未保存的更改 · 放弃 · 保存」。</td><td>只读现有标志位来显示，不改保存逻辑；「放弃」复用现有「重新读取配置」（含确认）。</td></tr>
+<tr><td>设置页没有任何前端测试：<code>tests/</code> 里只有后端接口测试（<code>test_integration_settings.py</code>），没有任何设置页的前端测试。</td><td>—</td><td>改代码时给新增的纯函数（秒转可读时长、步骤条状态、覆盖统计）补 Node vm 测试，沿用 <code>test_frontend_presentations.py</code> 的写法。</td></tr>
+</tbody></table></div>
+
+<div class="at"><h3>数据对齐<small>改动最大，收益最高</small></h3><table><thead><tr><th>现状（代码位置）</th><th>优化</th><th>实现要点与约束</th></tr></thead><tbody>
+<tr><td>五个面板纵向堆叠：状态、配置、覆盖、记录、导入，页面很长；配置很少改，却占在最前面。</td><td>顶部固定「状态卡」（状态、操作、当前任务、五项指标）；其下用三个子标签「同步配置 / 覆盖进度 / 运行记录」；Excel 导入并入覆盖进度。</td><td>子标签只做显示切换，所有元素仍在 DOM 中，<code>renderSyncStatus</code> 与 10 秒轮询（settings.js:108）无需改动。</td></tr>
+<tr><td>六个按钮同权重排成一排（<code>index.html:228</code>）；指标数字没有千分位，「异常待重试」有值也不突出。</td><td>启动 / 停止作主操作，其余降为次要和文字按钮；指标加千分位；异常待重试 &gt; 0 时琥珀色；历史覆盖加进度条。</td><td>按钮 id 与禁用逻辑不变（<code>renderSyncStatus</code> 里的 <code>disabled</code> 赋值照旧）；指标仍由 <code>renderSyncStatus</code> 生成，只改模板。</td></tr>
+<tr><td>14 个数值框，8 个频率项以秒为单位（<code>86400</code>、<code>604800</code>），4 列并排，难读。</td><td>按用途分成「状态扫描 / 回看与历史 / 资料刷新」三组；输入框带单位，秒数旁实时显示「= 24 小时」。</td><td>字段 id、<code>syncFieldMap</code>、提交的数值与单位都不变；「= 24 小时」只是前端按输入值计算的提示。</td></tr>
+<tr><td>业务范围、状态范围是小复选框，点击区域很小（<code>settings.js:10–11</code>）。</td><td>改成可点击的标签式开关（选中为蓝色）。</td><td>仅需 CSS：<code>fillSyncSettings</code> 生成的 <code>label &gt; input</code> 结构可直接套用 <code>label:has(input:checked)</code>，JS 不用改。需要 Chrome / Edge 105 及以上；更早的浏览器会退化为普通复选框，功能不受影响。</td></tr>
+<tr><td>覆盖表 4×9 共 36 个小胶囊，信息量大但很吵（<code>settings.js:44–50</code>）。</td><td>保留矩阵，色块更大更安静：已核对显示时间，待重试琥珀色，未纳入虚线淡化；顶部加进度条，下方放图例。</td><td>数据来自 <code>data.coverage</code>，渲染函数同一处替换；悬停仍显示完整时间。</td></tr>
+<tr><td>运行记录的筛选是 5 列 + 按钮，列宽死板；级别只是文字。</td><td>筛选合并为一行，日期成对；「异常与重试」用琥珀胶囊标出。</td><td>请求参数不变，<code>loadSyncRecords</code> 的序号守卫保留。</td></tr>
+</tbody></table></div>
+
+<div class="at"><h3>模型配置<small>把「先做什么后做什么」画出来</small></h3><table><thead><tr><th>现状（代码位置）</th><th>优化</th><th>实现要点与约束</th></tr></thead><tbody>
+<tr><td>「运行状态」和「检查设备与部署」是两张卡，操作按钮和表单混在一起；本地部署切换条是一整条蓝色块。</td><td>顶部「当前审核来源」大卡：模型名、状态、启动 / 停止 / 测试生成；接入方式改为分段控件。</td><td>仍用 <code>data-model-source</code> 按钮和 <code>chooseSource</code>；运行信息仍由 <code>renderRuntime</code> 写入。</td></tr>
+<tr><td>部署表单是 10 余个平铺字段；是否能点「部署并验证」靠 <code>controls()</code> 里一长串条件（integrations.js:55），用户看不出缺哪一步。</td><td>四步步骤条：检测硬件 → 运行组件 → 选模型与参数 → 部署并验证；每步显示已完成 / 当前 / 未开放，已部署时整块折叠。</td><td>步骤状态完全由已有变量推导：<code>hardware</code>、<code>runtime.runtimes[设备].ready</code>、所选模型文件、<code>runtime.deployment</code>；放在 <code>renderRuntime</code> 里一起刷新，不新增接口。</td></tr>
+<tr><td>外部 API 的「保存草稿 → 测试 → 保存并启用」有门控（<code>externalActivate</code> 在测试通过前禁用），界面只有灰色按钮，没有说明。</td><td>顶部三步提示条，并在按钮旁写明「测试通过后才能启用；改动任何字段需重新测试」。</td><td>门控逻辑不变（<code>modelTest</code>、<code>testSource</code>）。</td></tr>
+<tr><td>密钥「清除」是一个混在选项里的复选框。</td><td>放在 API Key 下方，用红色小字，旁边有「已保存」标记。</td><td>仍是 <code>externalClearKey</code> 复选框，只调整位置与配色。</td></tr>
+<tr><td>2.5 秒轮询会刷新运行状态（integrations.js:304）。</td><td>步骤条和状态卡随之更新，但不覆盖表单。</td><td>必须延续现有约定：轮询只调 <code>renderRuntime</code>，不重填表单（<code>deploymentFilled</code>、<code>deviceChosen</code>）。新按钮必须放在 <code>.integration-panel</code> 内，才会被 <code>controls()</code> 统一禁用。</td></tr>
+</tbody></table></div>
+
+<div class="at"><h3>企查查配置</h3><table><thead><tr><th>现状（代码位置）</th><th>优化</th><th>实现要点与约束</th></tr></thead><tbody>
+<tr><td>「启用企查查核验」是表单里的一个孤立复选框；密钥是否已配置要看输入框下面的小灰字。</td><td>卡片头部放开关与三个状态胶囊（已启用、API Key 已配置、Secret Key 已配置）；输入框内右侧显示「已配置」。</td><td>数据来自 <code>/api/settings/qcc</code> 已有字段：<code>enabled</code>、<code>api_key_set</code>、<code>secret_key_set</code>，<code>fillQcc</code> 里写入。</td></tr>
+<tr><td>凭据、超时、分页、缓存天数混在一个 2 列网格里；缓存天数独占一行。</td><td>分成「凭据」「调用参数」两段，参数三项同一行，带单位。</td><td>字段 id 与 <code>qccPayload</code> 不变。</td></tr>
+<tr><td>「保存不会产生费用」「清除前请停用」这类关键提示是灰色小字，混在表单中。</td><td>「保存不计费」用绿色强调；「测试可能计费」用琥珀胶囊。</td><td>文案沿用现有。</td></tr>
+<tr><td>接口覆盖是一张列表，测试是另一张表单，来回对照；要先下拉选接口再输入企业。</td><td>每行加「测试」按钮，点击自动选中该接口；测试表单和结果紧跟其后，结果成功 / 失败分色。</td><td>点击只做「设置 <code>#qccTestApi</code> 并聚焦查询框」，不发请求；仍需点「测试一次」。任意输入会清空测试结果（integrations.js:282–285），保持不变。</td></tr>
+</tbody></table></div>
+
+<div class="at"><h3>账号安全</h3><table><thead><tr><th>现状（代码位置）</th><th>优化</th><th>实现要点与约束</th></tr></thead><tbody>
+<tr><td>只有一张居左的窄卡；「退出登录」按钮放在改密码表单里，容易误点；用户名在 HTML 里写死为 <code>root</code>（<code>index.html:334</code>）。</td><td>左侧账户卡（头像、用户名、已登录、退出登录），右侧改密码表单。</td><td>退出按钮仍是 <code>#logoutButton</code>，auth.js 按 id 绑定，移出表单后不受影响。用户名可改读 <code>/api/auth/session</code> 返回的 <code>username</code>，但后端目前也固定返回 <code>root</code>，所以本次不改。</td></tr>
+<tr><td>密码规则散落：后端要求至少 8 位（<code>PasswordChangeRequest</code>），前端在提交时才提示「不一致」「与当前密码相同」（auth.js）。</td><td>输入时实时显示三条规则（8 位、两次一致、与当前不同）的完成状态。</td><td>纯前端提示，校验与提交逻辑不动。后端没有登录记录或会话列表，所以页面不展示这类信息。</td></tr>
+</tbody></table></div>
+
+<div class="two">
+<div class="box"><h3>如果采用，代码改动范围</h3><ul>
+<li>新增 <code>static/settings.css</code>，替换 <code>styles.css</code> 的 949–1015 行与 <code>integrations.css</code>。</li>
+<li><code>index.html</code>：重排设置区块的标记，所有 id 保留。</li>
+<li><code>settings.js</code>：子标签切换、覆盖矩阵、指标模板、单位提示、保存条。</li>
+<li><code>integrations.js</code>：步骤条状态、行内测试按钮、保存条、密码规则提示。</li>
+<li><b>后端不改</b>，接口、字段、保存与轮询逻辑不变。</li></ul></div>
+<div class="box"><h3>仍需你注意的点</h3><ul>
+<li>配置页的「= 24 小时」只是提示；仍按秒保存，不改变现有数据。</li>
+<li>步骤条只展示现有门控，不新增限制。</li>
+<li>窄屏沿用现有断点，网格退化为单列。</li>
+<li>可选，不在本方案内：企查查页加调用量面板（后端已有 <code>enterprise_api_call_log</code> 表，需新增只读接口）。</li></ul></div>
+</div>
+</div>
+</div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+$$('#tabs .tab').forEach(b=>b.onclick=()=>{$$('#tabs .tab').forEach(x=>x.classList.toggle('on',x===b));$$('.page').forEach(p=>p.classList.toggle('on',p.id==='p-'+b.dataset.t))});
+$$('#dseg button').forEach(b=>b.onclick=()=>{$$('#dseg button').forEach(x=>x.classList.toggle('on',x===b));$$('.dpane').forEach(p=>{p.hidden=p.id!=='d-'+b.dataset.d;p.classList.toggle('on',!p.hidden)})});
+$$('#rseg button').forEach(b=>b.onclick=()=>$$('#rseg button').forEach(x=>x.classList.toggle('on',x===b)));
+$$('#sseg button').forEach(b=>b.onclick=()=>{$$('#sseg button').forEach(x=>x.classList.toggle('on',x===b));$('#m-local').hidden=b.dataset.s!=='local';$('#m-ext').hidden=b.dataset.s!=='ext'});
+$('#dep-toggle').onclick=()=>{const h=$('#dep-body').hidden=!$('#dep-body').hidden;$('#dep-toggle').textContent=h?'展开步骤':'收起步骤'};
+$('#mstate').onchange=e=>{const a=e.target.value==='a';$('#dep-body').hidden=!a?false:true;$('#dep-toggle').hidden=!a;$('#dep-toggle').textContent='展开步骤';$('#m-run-a').hidden=!a;$('#m-run-b').hidden=a;$('#dep-t').textContent=a?'更换或重新部署模型':'部署本地模型';$('#dep-pill').textContent=a?'已部署，可跳过':'尚未部署';$('#dep-pill').className='pill'+(a?'':' warn');
+ const s=$$('#steps .step');if(!a){s[0].className='step done';s[1].className='step cur';s[2].className='step lock';s[3].className='step lock'}else{s[0].className='step done';s[1].className='step done';s[2].className='step cur';s[3].className='step lock'}
+ s.forEach((x,i)=>{const n=$('.no',x);n.textContent=x.classList.contains('done')?'✓':i+1});
+ $('#rt-pill').textContent=a?'已就绪 · b4521':'尚未安装所选运行组件';$('#rt-pill').className='pill '+(a?'ok':'warn');$('#rt-btn').textContent=a?'重新安装':'安装运行组件';$('#rt-btn').className=a?'btn':'btn pri'};
+$('#cfgForm').addEventListener('input',()=>$('#dsave').classList.add('on'));
+$('#dundo').onclick=$('#dsub').onclick=()=>$('#dsave').classList.remove('on');
+const chk=()=>{const n=$('#np').value,c=$('#cp').value;$('#c1').classList.toggle('ok',n.length>=8);$('#c2').classList.toggle('ok',!!n&&n===c);$('#c3').classList.toggle('ok',n.length>0&&n!==$('#op').value)};
+$('#np').oninput=$('#cp').oninput=$('#op').oninput=chk;
+</script>
+</body>
+</html>

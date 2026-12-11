@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
-    <link rel="stylesheet" href="/assets/styles.css?v=20261118.1" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261213.1" />
     <link rel="stylesheet" href="/assets/workspace.css?v=20261212.2" />
-    <link rel="stylesheet" href="/assets/integrations.css?v=20261201.1" />
+    <link rel="stylesheet" href="/assets/integrations.css?v=20261213.1" />
+    <link rel="stylesheet" href="/assets/settings.css?v=20261213.1" />
   </head>
   <body>
     <a class="skip-link" href="#mainContent">跳转到主要内容</a>
@@ -216,129 +217,396 @@
         </section>
 
         <section id="settingsView" class="view" aria-label="设置">
-          <nav class="settings-tabs integration-tabs" aria-label="设置子页面" role="tablist">
+          <nav class="settings-tabs" aria-label="设置子页面" role="tablist">
             <button id="settingsDataTab" type="button" role="tab" aria-controls="settingsDataPanel" aria-selected="true" data-settings-tab="data">数据对齐</button>
             <button id="settingsModelsTab" type="button" role="tab" aria-controls="settingsModelsPanel" aria-selected="false" data-settings-tab="models">模型配置</button>
             <button id="settingsQccTab" type="button" role="tab" aria-controls="settingsQccPanel" aria-selected="false" data-settings-tab="qcc">企查查配置</button>
             <button id="settingsAccountTab" type="button" role="tab" aria-controls="settingsAccountPanel" aria-selected="false" data-settings-tab="account">账号安全</button>
           </nav>
+
           <div id="settingsDataPanel" role="tabpanel" aria-labelledby="settingsDataTab">
-          <section class="panel sync-control-panel">
-            <div class="panel-head"><div><h2>数据对齐</h2><p id="syncStateMessage">正在读取同步状态…</p></div><span id="syncStateBadge" class="sync-state">读取中</span></div>
-            <div class="sync-controls"><button id="syncStart" class="primary-button" type="button">启动同步</button><button id="syncStop" class="secondary-button" type="button" disabled>停止同步</button><button id="syncReconcile" class="secondary-button" type="button" disabled>立即对齐</button><button id="syncRelogin" class="text-button" type="button" disabled>重新登录</button><button id="syncRetry" class="text-button" type="button">重试失败项</button><button id="syncRefresh" class="text-button" type="button">刷新状态</button></div>
-            <p class="sync-help">首次使用请先保存历史起始日期。启动后，在爬虫所在电脑的浏览器中插卡登录，登录成功后自动继续；关闭本页面不会停止同步。</p>
-            <div id="syncMetrics" class="sync-metrics"></div>
-            <div id="syncCurrentWork" class="sync-current-work">同步尚未启动</div>
-          </section>
-
-          <section class="panel sync-config-panel">
-            <div class="panel-head"><div><h2>同步配置</h2><p>频率可在此调整；运行中的调度会读取新配置。</p></div><span id="syncConfigState" class="config-state">配置已保存</span></div>
-            <form id="syncSettingsForm">
-              <div class="sync-config-grid">
-                <label>首次历史起始日期<input id="syncStartDate" type="date" min="2000-01-01"/><small>启动前必填，历史补齐将从此日期开始。</small></label>
-                <label>浏览器<select id="syncBrowser"><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select><small>浏览器选择在下次启动时生效。</small></label>
-                <label class="sync-checkbox-label"><input id="syncAutoResume" type="checkbox" checked/><span>异常退出后自动恢复<small>系统 A 再次启动时恢复；手动停止后不自动启动。</small></span></label>
+            <section class="st-card st-stat">
+              <div class="st-stat-top">
+                <div class="st-stat-l">
+                  <span id="syncStateBadge" class="st-pill dot sync-state">读取中</span>
+                  <div><h2>数据对齐</h2><p id="syncStateMessage">正在读取同步状态…</p></div>
+                </div>
+                <div class="st-acts">
+                  <button id="syncStart" class="st-btn pri" type="button">启动同步</button>
+                  <button id="syncStop" class="st-btn" type="button" disabled>停止同步</button>
+                </div>
               </div>
-              <div class="sync-frequency-heading"><h3>同步频率</h3><button id="syncResetFrequency" class="text-button" type="button">恢复默认频率</button></div>
-              <div class="sync-config-grid sync-frequency-grid">
-                <label>活跃状态扫描（秒）<input id="syncHotInterval" type="number" min="15" max="86400" value="60" required/><small>已提交、受理中、制卡中。</small></label>
-                <label>其他流转状态扫描（秒）<input id="syncWarmInterval" type="number" min="30" max="604800" value="300" required/><small>需提供介质、暂存、导入中、退单。</small></label>
-                <label>近期全状态补漏（秒）<input id="syncRecentInterval" type="number" min="60" max="604800" value="900" required/><small>同时覆盖四类业务、九种状态。</small></label>
-                <label>近期回看天数<input id="syncRecentDays" type="number" min="1" max="90" value="3" required/><small>包含今天，补抓快速流转的申请。</small></label>
-                <label>历史巡检周期（秒）<input id="syncHistoryInterval" type="number" min="300" max="2592000" value="86400" required/><small>86400 秒为 24 小时，积压任务持续轮巡。</small></label>
-                <label>活跃申请详情刷新（秒）<input id="syncActiveDetailInterval" type="number" min="60" max="604800" value="300" required/><small>资料变化时优先补齐，不仅依赖修改时间。</small></label>
-                <label>已办结详情刷新（秒）<input id="syncFinalDetailInterval" type="number" min="300" max="2592000" value="86400" required/><small>已处理、强制办结资料定期复核。</small></label>
-                <label>恢复重叠回看天数<input id="syncResumeDays" type="number" min="1" max="30" value="1" required/><small>中断日期从首页重扫，旧未结申请持续跟踪。</small></label>
+              <div class="st-now">
+                <i aria-hidden="true"></i>
+                <span id="syncCurrentWork">同步尚未启动</span>
+                <span class="sp"></span>
+                <span class="st-acts">
+                  <button id="syncReconcile" class="st-link" type="button" disabled>立即对齐</button>
+                  <button id="syncRelogin" class="st-link" type="button" disabled>重新登录</button>
+                  <button id="syncRetry" class="st-link" type="button">重试失败项</button>
+                  <button id="syncRefresh" class="st-link" type="button">刷新状态</button>
+                </span>
               </div>
-              <div class="sync-scope-grid"><fieldset><legend>业务范围</legend><div id="syncBusinessScope" class="sync-scope-options"></div></fieldset><fieldset><legend>状态范围</legend><div id="syncStatusScope" class="sync-scope-options"></div></fieldset></div>
-              <details class="sync-advanced"><summary>高级采集参数</summary><div class="sync-config-grid">
-                <label>最小请求间隔（秒）<input id="syncRequestInterval" type="number" min="1.5" max="60" step="0.1" value="1.5" required/></label>
-                <label>连续请求数量<input id="syncPauseEvery" type="number" min="1" max="100" value="6" required/></label>
-                <label>批间停顿（秒）<input id="syncPauseSeconds" type="number" min="1" max="300" step="0.1" value="12" required/></label>
-                <label>每页数量<input id="syncPageSize" type="number" min="10" max="100" value="100" required/></label>
-                <label>分区最大页数<input id="syncMaxPages" type="number" min="1" max="10000" value="200" required/></label>
-                <label>连续失败重试次数<input id="syncRetryLimit" type="number" min="1" max="10" value="3" required/><small>达到次数后转为低频重试，任务不会丢弃。</small></label>
-              </div></details>
-              <div class="sync-config-footer"><p id="syncSettingsFeedback" role="status">更改配置后请保存；调度间隔不等于每张申请的固定同步延迟。</p><button id="syncSaveSettings" class="primary-button" type="submit">保存配置</button></div>
-            </form>
-          </section>
+              <div id="syncMetrics" class="st-mets"></div>
+            </section>
 
-          <section class="panel sync-coverage-panel"><div class="panel-head"><div><h2>同步覆盖与资料进度</h2><p id="syncHistorySummary">尚未配置历史起始日期</p></div><small>显示各范围最近成功核对时间</small></div><div class="table-scroll"><table class="sync-table coverage-table"><thead id="syncCoverageHead"></thead><tbody id="syncCoverageBody"></tbody></table></div><p class="sync-coverage-note">范围仅限当前登录卡及机构权限可见的数据。历史未补齐或资料待补时，审核会提示待核验；已保存的审核结论不会被同步覆盖。</p></section>
+            <div class="st-subseg">
+              <div class="st-seg" id="syncPaneSeg" role="tablist" aria-label="数据对齐子页">
+                <button type="button" class="on" role="tab" aria-selected="true" data-sync-pane="config">同步配置</button>
+                <button type="button" role="tab" aria-selected="false" data-sync-pane="coverage">覆盖进度</button>
+                <button type="button" role="tab" aria-selected="false" data-sync-pane="records">运行记录</button>
+              </div>
+              <small>首次使用请先保存历史起始日期；关闭本页面不会停止同步。</small>
+            </div>
 
-          <section class="panel sync-record-panel"><div class="panel-head"><div class="tab-switch" aria-label="同步记录分类"><button type="button" class="tab-button active" data-sync-record="logs">运行日志</button><button type="button" class="tab-button" data-sync-record="runs">运行任务</button><button type="button" class="tab-button" data-sync-record="changes">状态变化</button></div><button id="syncReloadRecords" class="text-button" type="button">刷新记录</button></div><div class="sync-record-filters"><label>开始日期<input id="syncRecordFrom" type="date"/></label><label>结束日期<input id="syncRecordTo" type="date"/></label><label>业务类型<select id="syncRecordBusiness"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select></label><label>日志级别<select id="syncRecordLevel"><option value="">全部级别</option><option value="INFO">运行信息</option><option value="ERROR">异常与重试</option></select></label><label>运行序号<input id="syncRecordEpoch" type="number" min="1" placeholder="全部运行"/></label><button id="syncQueryRecords" class="secondary-button" type="button">查询记录</button></div><div class="table-scroll"><table class="sync-table"><thead id="syncRecordsHead"></thead><tbody id="syncRecordsBody"></tbody></table></div><div id="syncRecordsPager" class="pagination"></div></section>
-
-          <section class="panel sync-import-panel"><div><h3>历史 Excel 导入</h3><p>从原爬虫数据目录合并历史工作簿，保留已有申请；不会用旧文件覆盖在线采集的申请。</p></div><button id="syncImportHistory" class="secondary-button" type="button">合并历史数据</button></section>
-          </div>
-          <div id="settingsModelsPanel" class="integration-panel" role="tabpanel" aria-labelledby="settingsModelsTab" hidden>
-            <div class="integration-status-line"><span id="modelActiveStatus">正在读取模型配置…</span><button type="button" class="text-button" data-integration-action="refresh-models">重新读取配置</button></div>
-            <div class="integration-source" aria-label="模型接入方式"><button type="button" data-model-source="local" aria-pressed="true">本地部署</button><button type="button" data-model-source="external" aria-pressed="false">外部 API</button></div>
-            <p id="modelFeedback" class="integration-feedback" role="status" aria-live="polite"></p>
-            <div id="localModelPane">
-              <section class="panel integration-card"><div class="integration-card-head"><div><h2>本地模型</h2><p>模型部署在运行审核系统的这台电脑或服务器上。</p></div><span id="localRuntimeState" class="integration-badge">读取中</span></div>
-                <div id="localRuntimeInfo" class="integration-facts"></div>
-                <div id="modelOffloadEvidence" hidden aria-live="polite"></div>
-                <div class="integration-actions"><button id="localStart" type="button" class="primary-button" data-integration-action="start">启动模型</button><button id="localStop" type="button" class="secondary-button" data-integration-action="stop">停止模型</button><button id="localForceStop" type="button" class="danger-button" data-integration-action="force-stop" hidden>强制停止</button><button id="localTest" type="button" class="secondary-button" data-integration-action="test-local">测试生成</button></div>
-                <div class="integration-actions"><label class="integration-check"><input id="modelAutoStart" type="checkbox">随审核系统启动模型</label><button type="button" class="text-button" data-integration-action="save-local">保存启动设置</button></div>
-                <p class="muted-note">启动成功后，新审核自动使用本地模型。本地模型默认关闭思考模式。停止时等待当前生成请求结束，模型文件会保留。</p>
-                <details><summary>运行日志</summary><pre id="modelRuntimeLog" class="integration-log">暂无日志</pre></details>
-              </section>
-              <section class="panel integration-card"><div class="integration-card-head"><div><h2>检查设备与部署</h2><p>先检测硬件，再准备运行组件和模型文件。</p></div><button type="button" class="secondary-button" data-integration-action="hardware">检测硬件</button></div>
-                <div id="modelHardware" class="integration-facts"><p class="muted-note">尚未检测。设备信息来自审核服务器，而非浏览器所在设备。</p></div>
-                <form id="modelDeployForm" class="integration-form">
-                  <div class="integration-wide integration-runtime-status"><span id="runtimeInstallState" class="integration-badge">读取运行环境…</span><span id="runtimePlatform" class="muted-note"></span><small>系统自动匹配 Windows / Linux，安装位置由系统管理。</small></div>
-                  <div class="integration-runtime-install integration-wide"><label>运行组件类型<select id="runtimeBackend"><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option><option value="cann">昇腾 CANN（Linux）</option></select></label><button type="button" class="secondary-button" data-integration-action="install">安装运行组件</button></div>
-                  <p id="cannInstallHint" class="muted-note integration-wide" hidden>优先识别已放入的组件或离线包；否则下载并编译 CANN 运行器。首次构建需服务器已有 CANN Toolkit、git、cmake 和 C++ 编译工具，安装进度及原因可在下方查看。</p>
-                  <div class="integration-wide integration-model-select"><label>选择模型<select id="localModelFile" required><option value="">正在读取模型列表…</option></select><small id="modelCatalogHint">将单文件 GGUF 模型放入项目的 models 文件夹，然后刷新列表。</small></label><button type="button" class="secondary-button" data-integration-action="refresh-catalog">刷新模型列表</button></div>
-                  <label>模型名称<input id="localModelName" value="local-model" required pattern="[A-Za-z0-9_.\-]+" maxlength="100"></label>
-                  <label>推理设备<select id="localDevice"><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU（需检测通过）</option><option value="cann">昇腾 NPU（需检测通过）</option></select></label>
-                  <label><span id="localDeviceIndexLabel">设备序号</span><input id="localGpuIndex" type="number" min="0" max="255" value="0"><small id="localDeviceIndexHint">使用硬件检测结果中的设备序号。</small></label>
-                  <label>每个请求的上下文长度<select id="localContext"><option value="2048">2,048 tokens</option><option value="4096" selected>4,096 tokens</option><option value="8192">8,192 tokens</option><option value="16384">16,384 tokens</option></select></label>
-                  <label>同时生成请求数<input id="localConcurrency" type="number" min="1" max="8" value="1"><small>模型同时处理几个请求，其余排队；越大通常越占内存和显存，建议从 1 开始。</small></label>
-                  <label>本机服务端口<input id="localPort" type="number" min="1024" max="65535" value="8091"></label>
-                  <div class="integration-wide integration-actions"><span class="muted-note">部署前会复查资源；完成临时启动与生成检查后，模型保持停止。</span><button id="modelDeployButton" type="submit" class="primary-button" disabled>部署并验证</button></div>
+            <div data-sync-panel="config">
+              <section class="st-card">
+                <div class="st-card-h">
+                  <div><h2>同步配置</h2><p>频率可在此调整；运行中的调度会读取新配置。</p></div>
+                  <span id="syncConfigState" class="st-pill">配置已保存</span>
+                </div>
+                <form id="syncSettingsForm" class="st-card-b">
+                  <div class="st-sec-t">基本设置</div>
+                  <div class="st-grid g3">
+                    <div class="st-f"><label for="syncStartDate">首次历史起始日期</label><div class="st-in"><input id="syncStartDate" type="date" min="2000-01-01"/></div><small>启动前必填，历史补齐将从此日期开始。</small></div>
+                    <div class="st-f"><label for="syncBrowser">浏览器</label><div class="st-in"><select id="syncBrowser"><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select></div><small>浏览器选择在下次启动时生效。</small></div>
+                    <div class="st-f"><span class="lb">异常退出后自动恢复</span><label class="st-switch"><input id="syncAutoResume" type="checkbox" checked/><b id="syncAutoResumeLabel">已开启</b></label><small>系统再次启动时恢复；手动停止后不自动启动。</small></div>
+                  </div>
+                  <div class="st-hr"></div>
+                  <div class="st-sec-t">同步频率<button id="syncResetFrequency" class="st-link" type="button">恢复默认频率</button></div>
+                  <div class="st-grid g3">
+                    <div class="st-grp">
+                      <h4>状态扫描<small>实时性</small></h4>
+                      <div class="st-f"><label for="syncHotInterval">活跃状态扫描</label><div class="st-in"><input id="syncHotInterval" type="number" min="15" max="86400" value="60" required/><span class="u">秒</span><span class="h" data-duration-for="syncHotInterval"></span></div><small>已提交、受理中、制卡中。</small></div>
+                      <div class="st-f"><label for="syncWarmInterval">其他流转状态扫描</label><div class="st-in"><input id="syncWarmInterval" type="number" min="30" max="604800" value="300" required/><span class="u">秒</span><span class="h" data-duration-for="syncWarmInterval"></span></div><small>需提供介质、暂存、导入中、退单。</small></div>
+                      <div class="st-f"><label for="syncRecentInterval">近期全状态补漏</label><div class="st-in"><input id="syncRecentInterval" type="number" min="60" max="604800" value="900" required/><span class="u">秒</span><span class="h" data-duration-for="syncRecentInterval"></span></div><small>同时覆盖四类业务、九种状态。</small></div>
+                    </div>
+                    <div class="st-grp">
+                      <h4>回看与历史<small>补漏与断点续采</small></h4>
+                      <div class="st-f"><label for="syncRecentDays">近期回看天数</label><div class="st-in"><input id="syncRecentDays" type="number" min="1" max="90" value="3" required/><span class="u">天</span></div><small>包含今天，补抓快速流转的申请。</small></div>
+                      <div class="st-f"><label for="syncHistoryInterval">历史巡检周期</label><div class="st-in"><input id="syncHistoryInterval" type="number" min="300" max="2592000" value="86400" required/><span class="u">秒</span><span class="h" data-duration-for="syncHistoryInterval"></span></div><small>积压任务持续轮巡。</small></div>
+                      <div class="st-f"><label for="syncResumeDays">恢复重叠回看天数</label><div class="st-in"><input id="syncResumeDays" type="number" min="1" max="30" value="1" required/><span class="u">天</span></div><small>中断日期从首页重扫，旧未结申请持续跟踪。</small></div>
+                    </div>
+                    <div class="st-grp">
+                      <h4>资料刷新<small>详情与操作员</small></h4>
+                      <div class="st-f"><label for="syncActiveDetailInterval">活跃申请详情刷新</label><div class="st-in"><input id="syncActiveDetailInterval" type="number" min="60" max="604800" value="300" required/><span class="u">秒</span><span class="h" data-duration-for="syncActiveDetailInterval"></span></div><small>资料变化时优先补齐，不仅依赖修改时间。</small></div>
+                      <div class="st-f"><label for="syncFinalDetailInterval">已办结详情刷新</label><div class="st-in"><input id="syncFinalDetailInterval" type="number" min="300" max="2592000" value="86400" required/><span class="u">秒</span><span class="h" data-duration-for="syncFinalDetailInterval"></span></div><small>已处理、强制办结资料定期复核。</small></div>
+                    </div>
+                  </div>
+                  <div class="st-hr"></div>
+                  <div class="st-sec-t">同步范围</div>
+                  <div class="st-scope">
+                    <div class="st-f"><span class="lb">业务范围</span><div id="syncBusinessScope" class="st-chips"></div></div>
+                    <div class="st-f"><span class="lb">状态范围</span><div id="syncStatusScope" class="st-chips"></div></div>
+                  </div>
+                  <details class="st-adv">
+                    <summary>高级采集参数 <small>· 一般无需修改</small></summary>
+                    <div class="st-grid g3">
+                      <div class="st-f"><label for="syncRequestInterval">最小请求间隔</label><div class="st-in"><input id="syncRequestInterval" type="number" min="1.5" max="60" step="0.1" value="1.5" required/><span class="u">秒</span></div></div>
+                      <div class="st-f"><label for="syncPauseEvery">连续请求数量</label><div class="st-in"><input id="syncPauseEvery" type="number" min="1" max="100" value="6" required/></div></div>
+                      <div class="st-f"><label for="syncPauseSeconds">批间停顿</label><div class="st-in"><input id="syncPauseSeconds" type="number" min="1" max="300" step="0.1" value="12" required/><span class="u">秒</span></div></div>
+                      <div class="st-f"><label for="syncPageSize">每页数量</label><div class="st-in"><input id="syncPageSize" type="number" min="10" max="100" value="100" required/></div></div>
+                      <div class="st-f"><label for="syncMaxPages">分区最大页数</label><div class="st-in"><input id="syncMaxPages" type="number" min="1" max="10000" value="200" required/></div></div>
+                      <div class="st-f"><label for="syncRetryLimit">连续失败重试次数</label><div class="st-in"><input id="syncRetryLimit" type="number" min="1" max="10" value="3" required/></div><small>达到次数后转为低频重试，任务不会丢弃。</small></div>
+                    </div>
+                  </details>
+                  <div class="st-form-foot"><p id="syncSettingsFeedback" role="status">更改配置后请保存；调度间隔不等于每张申请的固定同步延迟。</p></div>
+                  <div id="syncSaveBar" class="st-savebar" hidden>
+                    <span>有未保存的更改</span>
+                    <div class="st-acts">
+                      <button id="syncDiscard" type="button" class="st-btn">放弃</button>
+                      <button id="syncSaveSettings" type="submit" class="st-btn pri">保存配置</button>
+                    </div>
+                  </div>
                 </form>
               </section>
-              <section id="modelTaskPanel" class="panel integration-card" hidden><div class="integration-card-head"><h2>部署与运行任务</h2><button type="button" class="text-button" data-integration-action="cancel-task">取消当前任务</button></div><div id="modelTaskStatus" role="status" aria-live="polite"></div><progress id="modelTaskProgress" max="100" value="0" hidden></progress><div id="modelTaskHistory"></div><details><summary>CANN 组件安装日志</summary><pre id="cannInstallLog" class="integration-log">暂无日志</pre></details></section>
             </div>
-            <div id="externalModelPane" hidden><section class="panel integration-card"><div class="integration-card-head"><div><h2>外部模型 API</h2><p>接入支持 OpenAI 兼容协议的服务。</p></div><span id="externalSavedState" class="integration-badge">未保存</span></div>
-              <form id="externalModelForm" class="integration-form">
-                <label>配置名称<input id="externalName" value="外部模型" maxlength="100"></label><label>模型名称<input id="externalModel" required placeholder="服务商的模型标识" maxlength="200"></label>
-                <label class="integration-wide">API 基础地址<input id="externalUrl" type="url" required placeholder="https://example.com/v1"></label>
-                <label class="integration-wide">API Key<input id="externalKey" type="password" autocomplete="new-password" placeholder="留空保留已保存密钥"><small id="externalKeyState">未配置</small></label>
-                <label>请求超时（秒）<input id="externalTimeout" type="number" min="1" max="600" value="60" required></label><label>同时生成请求数<input id="externalConcurrency" type="number" min="1" max="8" value="1" required><small>超过此数量的模型请求会排队。</small></label>
-                <label class="integration-check integration-wide"><input id="externalHttp" type="checkbox">允许内网 HTTP 地址（连接不加密）</label>
-                <label class="integration-check integration-wide"><input id="externalClearKey" type="checkbox">保存时清除已保存密钥</label>
-                <p class="muted-note integration-wide">默认脱敏身份证和电话；测试会发起一个短请求，可能消耗服务额度。</p>
-                <div class="integration-actions integration-wide"><button type="button" class="secondary-button" data-integration-action="save-external">保存草稿</button><button type="button" class="secondary-button" data-integration-action="test-external">测试连接</button><button id="externalActivate" type="submit" class="primary-button" disabled>保存并启用</button></div>
-              </form>
-            </section></div>
+
+            <div data-sync-panel="coverage" hidden>
+              <section class="st-card">
+                <div class="st-card-h">
+                  <div><h2>同步覆盖与资料进度</h2><p id="syncHistorySummary">尚未配置历史起始日期</p></div>
+                  <div class="st-acts">
+                    <span id="syncCoverageCounts" class="st-pill"></span>
+                    <button id="syncImportHistory" class="st-btn" type="button">合并历史 Excel</button>
+                  </div>
+                </div>
+                <div class="st-card-b">
+                  <div class="st-bar" style="height:8px;margin:2px 0 16px"><i id="syncCoverageFill" style="width:0"></i></div>
+                  <div class="st-tw table-scroll"><table class="sync-table coverage-table"><thead id="syncCoverageHead"></thead><tbody id="syncCoverageBody"></tbody></table></div>
+                  <div class="st-key">
+                    <span><i style="background:#e8f6ee;border:1px solid #bfe4cf"></i>已核对（显示最近成功时间）</span>
+                    <span><i style="background:#eef1f5"></i>待核对</span>
+                    <span><i style="background:#fff3e4;border:1px solid #f0d4ad"></i>待重试</span>
+                    <span><i style="background:#fff;border:1px dashed #c3cad6"></i>未纳入同步范围</span>
+                  </div>
+                  <div class="st-note" style="margin-top:14px">范围仅限当前登录卡及机构权限可见的数据。历史未补齐或资料待补时，审核会提示待核验；已保存的审核结论不会被同步覆盖。</div>
+                </div>
+              </section>
+            </div>
+
+            <div data-sync-panel="records" hidden>
+              <section class="st-card">
+                <div class="st-card-h">
+                  <div class="st-seg" aria-label="同步记录分类">
+                    <button type="button" class="active" data-sync-record="logs">运行日志</button>
+                    <button type="button" data-sync-record="runs">运行任务</button>
+                    <button type="button" data-sync-record="changes">状态变化</button>
+                  </div>
+                  <button id="syncReloadRecords" class="st-link" type="button">刷新记录</button>
+                </div>
+                <div class="st-card-b">
+                  <div class="st-rec-f">
+                    <div class="st-f"><label for="syncRecordFrom">日期范围</label><div class="datepair"><div class="st-in"><input id="syncRecordFrom" type="date"/></div>至<div class="st-in"><input id="syncRecordTo" type="date"/></div></div></div>
+                    <div class="st-f"><label for="syncRecordBusiness">业务类型</label><div class="st-in sm"><select id="syncRecordBusiness"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select></div></div>
+                    <div class="st-f"><label for="syncRecordLevel">日志级别</label><div class="st-in sm"><select id="syncRecordLevel"><option value="">全部级别</option><option value="INFO">运行信息</option><option value="ERROR">异常与重试</option></select></div></div>
+                    <div class="st-f"><label for="syncRecordEpoch">运行序号</label><div class="st-in sm"><input id="syncRecordEpoch" type="number" min="1" placeholder="全部运行"/></div></div>
+                    <button id="syncQueryRecords" class="st-btn pri" type="button">查询</button>
+                  </div>
+                  <div class="st-tw table-scroll"><table class="sync-table"><thead id="syncRecordsHead"></thead><tbody id="syncRecordsBody"></tbody></table></div>
+                  <div id="syncRecordsPager" class="pagination"></div>
+                </div>
+              </section>
+            </div>
           </div>
+
+          <div id="settingsModelsPanel" class="integration-panel" role="tabpanel" aria-labelledby="settingsModelsTab" hidden>
+            <div class="st-srcbar">
+              <div class="st-seg" aria-label="模型接入方式">
+                <button type="button" data-model-source="local" aria-pressed="true">本地部署</button>
+                <button type="button" data-model-source="external" aria-pressed="false">外部 API</button>
+              </div>
+              <button type="button" class="st-link" data-integration-action="refresh-models">重新读取配置</button>
+            </div>
+            <p id="modelFeedback" class="st-feedback" role="status" aria-live="polite"></p>
+
+            <div id="localModelPane">
+              <section class="st-card">
+                <div class="st-card-b">
+                  <div class="st-run">
+                    <div class="st-run-l">
+                      <span class="ic">LLM</span>
+                      <div><h2>本地模型 <span id="localRunName"></span></h2><p id="modelActiveStatus">正在读取模型配置…</p></div>
+                    </div>
+                    <div class="st-acts">
+                      <span id="localRuntimeState" class="st-pill">读取中</span>
+                      <button id="localStart" type="button" class="st-btn pri" data-integration-action="start">启动模型</button>
+                      <button id="localStop" type="button" class="st-btn" data-integration-action="stop">停止模型</button>
+                      <button id="localForceStop" type="button" class="st-btn dng" data-integration-action="force-stop" hidden>强制停止</button>
+                      <button id="localTest" type="button" class="st-btn" data-integration-action="test-local">测试生成</button>
+                    </div>
+                  </div>
+                  <div id="localRuntimeInfo" class="st-kv"></div>
+                  <div id="modelOffloadEvidence" hidden aria-live="polite"></div>
+                  <div class="st-run-foot">
+                    <div class="st-acts">
+                      <label class="st-switch"><input id="modelAutoStart" type="checkbox"><b>随审核系统启动模型</b></label>
+                      <button type="button" class="st-link" data-integration-action="save-local">保存启动设置</button>
+                    </div>
+                    <span class="st-hint">停止时等待当前生成请求结束，模型文件会保留。</span>
+                  </div>
+                  <details><summary>运行日志</summary><pre id="modelRuntimeLog" class="st-log">暂无日志</pre></details>
+                </div>
+              </section>
+
+              <section class="st-card">
+                <div class="st-card-h">
+                  <div><h2 id="modelDeployTitle">部署本地模型</h2><p>按步骤完成；前一步通过后，后一步才会开放。</p></div>
+                  <div class="st-acts">
+                    <span id="modelDeployBadge" class="st-pill">尚未部署</span>
+                    <button id="modelDeployToggle" type="button" class="st-btn sm">展开步骤</button>
+                  </div>
+                </div>
+                <div class="st-card-b" id="modelDeployBody" hidden>
+                  <form id="modelDeployForm">
+                    <ol class="st-steps">
+                      <li class="st-step cur" data-deploy-step="hardware">
+                        <span class="no">1</span>
+                        <div>
+                          <div class="st-step-h"><h3>检测硬件</h3><div class="r"><span id="modelHardwareState" class="st-pill">未检测</span><button type="button" class="st-btn sm" data-integration-action="hardware">检测硬件</button></div></div>
+                          <div id="modelHardware" class="st-kv cols2 st-step-b"><p class="muted-note">尚未检测。设备信息来自审核服务器，而非浏览器所在设备。</p></div>
+                        </div>
+                      </li>
+                      <li class="st-step lock" data-deploy-step="runtime">
+                        <span class="no">2</span>
+                        <div>
+                          <div class="st-step-h"><h3>运行组件</h3><div class="r"><span id="runtimeInstallState" class="st-pill">读取运行环境…</span></div></div>
+                          <div class="st-step-b">
+                            <div class="st-row2">
+                              <div class="st-f"><label for="runtimeBackend">运行组件类型</label><div class="st-in"><select id="runtimeBackend"><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option><option value="cann">昇腾 CANN（Linux）</option></select></div><span id="runtimePlatform" class="st-hint"></span><small>系统自动匹配 Windows / Linux，安装位置由系统管理。</small></div>
+                              <button type="button" class="st-btn" data-integration-action="install">安装运行组件</button>
+                            </div>
+                            <p id="cannInstallHint" class="st-note" hidden>优先识别已放入的组件或离线包；否则下载并编译 CANN 运行器。首次构建需服务器已有 CANN Toolkit、git、cmake 和 C++ 编译工具，安装进度及原因可在下方查看。</p>
+                          </div>
+                        </div>
+                      </li>
+                      <li class="st-step lock" data-deploy-step="model">
+                        <span class="no">3</span>
+                        <div>
+                          <div class="st-step-h"><h3>选择模型与参数</h3></div>
+                          <div class="st-step-b">
+                            <div class="st-row2">
+                              <div class="st-f"><label for="localModelFile">模型文件</label><div class="st-in"><select id="localModelFile" required><option value="">正在读取模型列表…</option></select></div><small id="modelCatalogHint">将单文件 GGUF 模型放入项目的 models 文件夹，然后刷新列表。</small></div>
+                              <button type="button" class="st-btn" data-integration-action="refresh-catalog">刷新模型列表</button>
+                            </div>
+                            <div class="st-grid g3">
+                              <div class="st-f"><label for="localModelName">模型名称</label><div class="st-in"><input id="localModelName" value="local-model" required pattern="[A-Za-z0-9_.\-]+" maxlength="100"></div></div>
+                              <div class="st-f"><label for="localDevice">推理设备</label><div class="st-in"><select id="localDevice"><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU（需检测通过）</option><option value="cann">昇腾 NPU（需检测通过）</option></select></div></div>
+                              <div class="st-f"><label for="localGpuIndex" id="localDeviceIndexLabel">设备序号</label><div class="st-in"><input id="localGpuIndex" type="number" min="0" max="255" value="0"></div><small id="localDeviceIndexHint">使用硬件检测结果中的设备序号。</small></div>
+                              <div class="st-f"><label for="localContext">每个请求的上下文长度</label><div class="st-in"><select id="localContext"><option value="2048">2,048 tokens</option><option value="4096" selected>4,096 tokens</option><option value="8192">8,192 tokens</option><option value="16384">16,384 tokens</option></select></div></div>
+                              <div class="st-f"><label for="localConcurrency">同时生成请求数</label><div class="st-in"><input id="localConcurrency" type="number" min="1" max="8" value="1"></div><small>模型同时处理几个请求，其余排队；越大通常越占内存和显存，建议从 1 开始。</small></div>
+                              <div class="st-f"><label for="localPort">本机服务端口</label><div class="st-in"><input id="localPort" type="number" min="1024" max="65535" value="8091"></div></div>
+                            </div>
+                          </div>
+                        </div>
+                      </li>
+                      <li class="st-step lock" data-deploy-step="deploy">
+                        <span class="no">4</span>
+                        <div>
+                          <div class="st-step-h"><h3>部署并验证</h3><div class="r"><button id="modelDeployButton" type="submit" class="st-btn pri" disabled>部署并验证</button></div></div>
+                          <div class="st-step-b"><p class="st-hint">部署前会复查资源；完成临时启动与生成检查后，模型保持停止，需在上方「启动模型」。</p></div>
+                        </div>
+                      </li>
+                    </ol>
+                  </form>
+                </div>
+              </section>
+
+              <section id="modelTaskPanel" class="st-card" hidden>
+                <div class="st-card-h"><h2>部署与运行任务</h2><button type="button" class="st-link" data-integration-action="cancel-task">取消当前任务</button></div>
+                <div class="st-card-b">
+                  <div id="modelTaskStatus" role="status" aria-live="polite"></div>
+                  <progress id="modelTaskProgress" max="100" value="0" hidden></progress>
+                  <div id="modelTaskHistory" class="st-task-history"></div>
+                  <details><summary>CANN 组件安装日志</summary><pre id="cannInstallLog" class="st-log">暂无日志</pre></details>
+                </div>
+              </section>
+            </div>
+
+            <div id="externalModelPane" hidden>
+              <div class="st-flow">
+                <div class="okk"><b>① 填写并保存草稿</b>不影响当前审核来源</div>
+                <div class="on"><b>② 测试连接</b>发起一个短请求，可能消耗额度</div>
+                <div><b>③ 保存并启用</b>测试通过后才能点击</div>
+              </div>
+              <section class="st-card">
+                <div class="st-card-h"><div><h2>外部模型 API</h2><p>接入支持 OpenAI 兼容协议的服务。</p></div><span id="externalSavedState" class="st-pill">未保存</span></div>
+                <form id="externalModelForm" class="st-card-b">
+                  <div class="st-grid g2">
+                    <div class="st-f"><label for="externalName">配置名称</label><div class="st-in"><input id="externalName" value="外部模型" maxlength="100"></div></div>
+                    <div class="st-f"><label for="externalModel">模型名称</label><div class="st-in"><input id="externalModel" required placeholder="服务商的模型标识" maxlength="200"></div></div>
+                    <div class="st-f wide"><label for="externalUrl">API 基础地址</label><div class="st-in"><input id="externalUrl" type="url" required placeholder="https://example.com/v1"></div></div>
+                    <div class="st-f"><label for="externalKey">API Key</label><div class="st-in"><input id="externalKey" type="password" autocomplete="new-password" placeholder="留空保留已保存密钥"><span id="externalKeyState" class="st-pill">未配置</span></div><div class="st-clear"><label><input id="externalClearKey" type="checkbox"> 保存时清除已保存密钥</label><span>不会回显密钥</span></div></div>
+                    <div class="st-grid g2">
+                      <div class="st-f"><label for="externalTimeout">请求超时</label><div class="st-in"><input id="externalTimeout" type="number" min="1" max="600" value="60" required><span class="u">秒</span></div></div>
+                      <div class="st-f"><label for="externalConcurrency">同时生成请求数</label><div class="st-in"><input id="externalConcurrency" type="number" min="1" max="8" value="1" required></div></div>
+                    </div>
+                    <div class="wide"><label class="st-switch"><input id="externalHttp" type="checkbox"><b>允许内网 HTTP 地址</b></label><small class="st-switch-hint">连接不加密，仅限内网。</small></div>
+                  </div>
+                  <div class="st-note" style="margin-top:14px">默认脱敏身份证和电话；测试会发起一个短请求，可能消耗服务额度。</div>
+                  <div class="st-run-foot">
+                    <span class="st-hint">测试通过后才能启用；改动任何字段都需重新测试。</span>
+                    <div class="st-acts">
+                      <button type="button" class="st-btn" data-integration-action="save-external">保存草稿</button>
+                      <button type="button" class="st-btn" data-integration-action="test-external">测试连接</button>
+                      <button id="externalActivate" type="submit" class="st-btn pri" disabled>保存并启用</button>
+                    </div>
+                  </div>
+                </form>
+              </section>
+            </div>
+
+            <div id="modelSaveBar" class="st-savebar" hidden>
+              <span>有未保存的更改</span>
+              <div class="st-acts">
+                <button id="modelDiscard" type="button" class="st-btn">放弃</button>
+                <button id="modelSave" type="button" class="st-btn pri">保存</button>
+              </div>
+            </div>
+          </div>
+
           <div id="settingsQccPanel" class="integration-panel" role="tabpanel" aria-labelledby="settingsQccTab" hidden>
-            <p id="qccFeedback" class="integration-feedback" role="status" aria-live="polite"></p>
-            <section class="panel integration-card"><div class="integration-card-head"><div><h2>企查查接入</h2><p>用于企业主体核验和经营风险核查。</p></div><button type="button" class="text-button" data-integration-action="refresh-qcc">重新读取配置</button></div>
-              <form id="qccConfigForm" class="integration-form">
-                <label class="integration-check integration-wide"><input id="qccEnabled" type="checkbox">启用企查查核验</label>
-                <label>API Key<input id="qccApiKey" type="password" autocomplete="new-password" placeholder="留空保留"><small id="qccKeyState">未配置</small></label><label>Secret Key<input id="qccSecretKey" type="password" autocomplete="new-password" placeholder="留空保留"><small id="qccSecretState">未配置</small></label>
-                <label>请求超时（秒）<input id="qccTimeout" type="number" min="1" max="120" value="20" required></label><label>最大分页数<input id="qccMaxPages" type="number" min="1" max="1000" value="100" required></label><label>普通查询缓存（天）<input id="qccCacheDays" type="number" min="1" max="365" value="30" required></label>
-                <div class="integration-wide muted-note">服务地址固定为 api.qichacha.com。审核中的四项风险核验仍实时查询，保存配置不会产生查询费用。</div>
-                <details class="integration-wide"><summary>清除凭据</summary><p class="muted-note">清除凭据前请停用核验；对应审核项会显示待核验。</p><label class="integration-check"><input id="qccClearKey" type="checkbox">清除 API Key</label><label class="integration-check"><input id="qccClearSecret" type="checkbox">清除 Secret Key</label></details>
-                <div class="integration-actions integration-wide"><span id="qccConfigState" class="muted-note"></span><button type="submit" class="primary-button">保存配置</button></div>
+            <p id="qccFeedback" class="st-feedback" role="status" aria-live="polite"></p>
+            <section class="st-card">
+              <form id="qccConfigForm" class="st-card-b">
+                <div class="st-qhead">
+                  <div><h2>企查查接入</h2><p>用于企业主体核验和经营风险核查 <span id="qccConfigState" class="st-pill">读取中</span></p></div>
+                  <div class="st-acts">
+                    <label class="st-switch"><input id="qccEnabled" type="checkbox"><b>启用企业核验</b></label>
+                    <button type="button" class="st-link" data-integration-action="refresh-qcc">重新读取配置</button>
+                  </div>
+                </div>
+                <div class="st-hr"></div>
+                <div class="st-sec-t">凭据</div>
+                <div class="st-grid g2">
+                  <div class="st-f st-keyf"><label for="qccApiKey">API Key</label><div class="st-in"><input id="qccApiKey" type="password" autocomplete="new-password" placeholder="留空保留"><span id="qccKeyState" class="st-pill">未配置</span></div><div class="st-clear"><label><input id="qccClearKey" type="checkbox"> 清除 API Key</label><span>需先停用核验；对应审核项会显示待核验</span></div></div>
+                  <div class="st-f st-keyf"><label for="qccSecretKey">Secret Key</label><div class="st-in"><input id="qccSecretKey" type="password" autocomplete="new-password" placeholder="留空保留"><span id="qccSecretState" class="st-pill">未配置</span></div><div class="st-clear"><label><input id="qccClearSecret" type="checkbox"> 清除 Secret Key</label></div></div>
+                </div>
+                <div class="st-sec-t mt">调用参数</div>
+                <div class="st-grid g3">
+                  <div class="st-f"><label for="qccTimeout">请求超时</label><div class="st-in"><input id="qccTimeout" type="number" min="1" max="120" value="20" required><span class="u">秒</span></div></div>
+                  <div class="st-f"><label for="qccMaxPages">最大分页数</label><div class="st-in"><input id="qccMaxPages" type="number" min="1" max="1000" value="100" required><span class="u">页</span></div></div>
+                  <div class="st-f"><label for="qccCacheDays">普通查询缓存</label><div class="st-in"><input id="qccCacheDays" type="number" min="1" max="365" value="30" required><span class="u">天</span></div><small>审核中的四项风险核验仍实时查询。</small></div>
+                </div>
+                <div class="st-note ok" style="margin-top:16px">服务地址固定为 api.qichacha.com。<b>保存配置不会发起查询，不产生费用。</b></div>
+                <div class="st-run-foot"><span></span><button type="submit" class="st-btn pri">保存配置</button></div>
               </form>
             </section>
-            <section class="panel integration-card"><div class="integration-card-head"><h2>接口覆盖与测试</h2><span class="muted-note">单项测试通过不代表全部核验完成</span></div><div id="qccInterfaceList"></div>
-              <form id="qccTestForm" class="integration-form"><label>测试接口<select id="qccTestApi"><option value="2001">企业主体核验 · 2001</option><option value="739">经营异常 · 739</option><option value="740">失信被执行人 · 740</option><option value="741">被执行人 · 741</option><option value="410">企业基本信息 · 410</option></select></label><label>企业名称或统一社会信用代码<input id="qccTestQuery" required minlength="2" maxlength="1000"></label><div class="integration-actions integration-wide"><span class="muted-note">使用当前表单凭据，只查询所选接口第一页，可能计费。</span><button type="submit" class="secondary-button">测试一次</button></div></form><div id="qccTestResult" class="integration-feedback" role="status" aria-live="polite"></div>
+
+            <section class="st-card">
+              <div class="st-card-h"><div><h2>接口覆盖与测试</h2><p>单项测试通过不代表全部核验完成；测试使用当前表单凭据，只查询第一页。</p></div></div>
+              <div class="st-card-b">
+                <div class="st-tw"><div id="qccInterfaceList"></div></div>
+                <div class="st-testbox">
+                  <form id="qccTestForm">
+                    <div class="row">
+                      <div class="st-f"><label for="qccTestApi">测试接口</label><div class="st-in"><select id="qccTestApi"><option value="2001">企业主体核验 · 2001</option><option value="739">经营异常 · 739</option><option value="740">失信被执行人 · 740</option><option value="741">被执行人 · 741</option><option value="410">企业基本信息 · 410</option></select></div></div>
+                      <div class="st-f"><label for="qccTestQuery">企业名称或统一社会信用代码</label><div class="st-in"><input id="qccTestQuery" required minlength="2" maxlength="1000"></div></div>
+                      <button type="submit" class="st-btn pri">测试一次</button>
+                    </div>
+                    <p class="st-hint" style="margin-top:8px"><span class="st-pill warn">可能计费</span> 点击行内「测试」会自动选中该接口，仍需点「测试一次」。</p>
+                  </form>
+                  <div id="qccTestResult" class="st-feedback" role="status" aria-live="polite"></div>
+                </div>
+              </div>
             </section>
+
+            <div id="qccSaveBar" class="st-savebar" hidden>
+              <span>有未保存的更改</span>
+              <div class="st-acts">
+                <button id="qccDiscard" type="button" class="st-btn">放弃</button>
+                <button id="qccSave" type="submit" form="qccConfigForm" class="st-btn pri">保存配置</button>
+              </div>
+            </div>
           </div>
+
           <div id="settingsAccountPanel" class="integration-panel" role="tabpanel" aria-labelledby="settingsAccountTab" hidden>
-            <section class="panel integration-card account-security-card">
-              <div class="integration-card-head"><div><h2>修改登录密码</h2><p>当前登录账户：<strong>root</strong>。更新密码后需要重新登录。</p></div><span class="integration-badge running">账户已登录</span></div>
-              <form id="accountPasswordForm" class="integration-form account-password-form">
-                <label>当前密码<input id="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></label>
-                <label>新密码<input id="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"><small>至少 8 个字符。</small></label>
-                <label>确认新密码<input id="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
-                <div class="integration-actions integration-wide"><p id="accountPasswordFeedback" class="integration-feedback" role="status" aria-live="polite"></p><button id="logoutButton" type="button" class="secondary-button">退出登录</button><button id="saveAccountPassword" type="submit" class="primary-button">保存新密码</button></div>
-              </form>
-            </section>
+            <div class="st-acc">
+              <section class="st-card st-acc-card">
+                <div class="st-av" aria-hidden="true">R</div>
+                <h2>root</h2>
+                <p>当前登录账户</p>
+                <span class="st-pill ok dot">账户已登录</span>
+                <button id="logoutButton" type="button" class="st-btn">退出登录</button>
+              </section>
+              <section class="st-card">
+                <div class="st-card-h"><div><h2>修改登录密码</h2><p>更新密码后需要重新登录。</p></div></div>
+                <form id="accountPasswordForm" class="st-card-b">
+                  <div class="st-pw">
+                    <div class="st-f"><label for="currentPassword">当前密码</label><div class="st-in"><input id="currentPassword" type="password" autocomplete="current-password" required maxlength="128"></div></div>
+                    <div class="st-f"><label for="newPassword">新密码</label><div class="st-in"><input id="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></div></div>
+                    <div class="st-f"><label for="confirmPassword">确认新密码</label><div class="st-in"><input id="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></div></div>
+                    <ul class="st-chk" aria-label="密码规则">
+                      <li id="pwRuleLength">至少 8 个字符</li>
+                      <li id="pwRuleMatch">两次输入的新密码一致</li>
+                      <li id="pwRuleDifferent">与当前密码不同</li>
+                    </ul>
+                    <div><button id="saveAccountPassword" type="submit" class="st-btn pri">保存新密码</button></div>
+                    <p id="accountPasswordFeedback" class="st-feedback" role="status" aria-live="polite"></p>
+                  </div>
+                </form>
+              </section>
+            </div>
           </div>
         </section>
       </main>
@@ -399,9 +667,9 @@
     <script src="/assets/management.js?v=20261212.1" defer></script>
     <script src="/assets/charts.js?v=20261208.1" defer></script>
     <script src="/assets/risk.js?v=20261211.1" defer></script>
-    <script src="/assets/settings.js?v=20261102.1" defer></script>
-    <script src="/assets/integrations.js?v=20261201.1" defer></script>
+    <script src="/assets/settings.js?v=20261213.1" defer></script>
+    <script src="/assets/integrations.js?v=20261213.1" defer></script>
     <script src="/assets/app.js?v=20261201.1" defer></script>
-    <script src="/assets/auth.js?v=20261201.1" defer></script>
+    <script src="/assets/auth.js?v=20261213.1" defer></script>
   </body>
 </html>

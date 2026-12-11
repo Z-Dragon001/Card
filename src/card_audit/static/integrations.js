@@ -5,22 +5,59 @@
   let source = 'local', modelDirty = false, qccDirty = false, busy = false;
   let modelTest = '', testSource = '', qccTests = {}, loadSequence = 0;
   let localStartTask = null;
-  let deploymentFilled = false, deviceChosen = false;
+  let deploymentFilled = false, deviceChosen = false, deployTouched = false;
   const interfaces = [['2001','企业主体核验'],['739','经营异常'],['740','失信被执行人'],['741','被执行人'],['410','企业基本信息']];
   const states = {stopped:'已停止',starting:'启动中',running:'运行中',stopping:'正在停止',stop_pending:'等待请求结束',error:'异常'};
+  const stateTones = {running:'ok',starting:'info',stopping:'info',stop_pending:'info',error:'err'};
   const taskStates = {running:'进行中',completed:'已完成',failed:'失败',cancelled:'已取消',interrupted:'已中断'};
   const gb = bytes => typeof bytes === 'number' ? (bytes / 1024 ** 3).toFixed(1) + ' GB' : '无法读取';
   const esc = value => escapeHtml(String(value ?? ''));
   const value = id => byId(id).value.trim();
   const number = id => Number(byId(id).value);
+  const count = value => Number.isFinite(Number(value)) ? Number(value).toLocaleString('zh-CN') : '—';
   function feedback(text, error = false, target = tab === 'qcc' ? 'qccFeedback' : 'modelFeedback') {
     byId(target).textContent = text;
     byId(target).classList.toggle('error', error);
   }
-  function fact(label, text) { return `<div class="integration-fact"><small>${esc(label)}</small>${esc(text)}</div>`; }
+  function fact(label, text) { return `<div class="st-fact"><small>${esc(label)}</small><b>${esc(text)}</b></div>`; }
   function invalidateModel() {
     modelDirty = true;modelTest = '';testSource = '';
-    byId('externalSavedState').textContent = '有未保存的修改';controls();
+    byId('externalSavedState').textContent = '有未保存的修改';
+    byId('externalSavedState').className = 'st-pill warn';
+    updateSaveBars();controls();
+  }
+  function updateSaveBars() {
+    const modelBar = byId('modelSaveBar'), qccBar = byId('qccSaveBar');
+    if (modelBar) modelBar.hidden = !modelDirty;
+    if (qccBar) qccBar.hidden = !qccDirty;
+  }
+  function deployStepStates(hardwareOk, runtimeReady, modelFile) {
+    if (!hardwareOk) return ['cur','lock','lock','lock'];
+    if (!runtimeReady) return ['done','cur','lock','lock'];
+    if (!modelFile) return ['done','done','cur','lock'];
+    return ['done','done','done','cur'];
+  }
+  function renderDeploySteps() {
+    const hwErrors = hardware?.errors?.length || 0;
+    const hardwareOk = Boolean(hardware) && hwErrors === 0;
+    const selectedRuntime = runtime?.runtimes?.[value('runtimeBackend')];
+    const runtimeReady = Boolean(selectedRuntime?.ready ?? runtime?.runtime_ready);
+    const statesList = deployStepStates(hardwareOk, runtimeReady, byId('localModelFile').value);
+    document.querySelectorAll('[data-deploy-step]').forEach((step, index) => {
+      step.className = 'st-step ' + (statesList[index] || 'lock');
+      const no = step.querySelector('.no');
+      if (no) no.textContent = statesList[index] === 'done' ? '✓' : String(index + 1);
+    });
+    byId('modelHardwareState').textContent = !hardware ? '未检测' : (hwErrors ? '检测异常' : '已检测');
+    byId('modelHardwareState').className = 'st-pill ' + (!hardware ? '' : (hwErrors ? 'err' : 'ok'));
+    const deployed = Boolean(runtime?.deployment);
+    byId('modelDeployBadge').textContent = deployed ? '已部署，可跳过' : '尚未部署';
+    byId('modelDeployBadge').className = 'st-pill ' + (deployed ? 'ok' : 'warn');
+    byId('modelDeployTitle').textContent = deployed ? '更换或重新部署模型' : '部署本地模型';
+    if (!deployTouched) {
+      byId('modelDeployBody').hidden = deployed;
+      byId('modelDeployToggle').textContent = deployed ? '展开步骤' : '收起步骤';
+    }
   }
   function externalPayload() {
     return {name:value('externalName'),base_url:value('externalUrl'),model:value('externalModel'),
@@ -59,6 +96,7 @@
     byId('localGpuIndex').disabled = value('localDevice') === 'cpu';
     byId('localDeviceIndexLabel').textContent = value('localDevice') === 'cann' ? 'NPU 逻辑序号' : '设备序号';
     byId('localDeviceIndexHint').textContent = value('localDevice') === 'cann' ? '填写检测结果中的 NPU 序号，系统会对应到具体卡和芯片。' : '使用硬件检测结果中的设备序号。';
+    renderDeploySteps();
   }
   function chooseSource(selected, dirty = true) {
     if (selected !== source) feedback('',false,'modelFeedback');
@@ -73,31 +111,40 @@
     for (const [id,v] of Object.entries({externalName:c.name,externalUrl:c.base_url,externalModel:c.model,
       externalTimeout:c.timeout_seconds,externalConcurrency:c.concurrency})) byId(id).value = v ?? '';
     byId('externalHttp').checked = c.allow_http;byId('externalKey').value = '';byId('externalClearKey').checked = false;
-    byId('externalKeyState').textContent = c.api_key_set ? '已保存；留空保留原值，不回显密钥' : '尚未配置；部分兼容服务允许无密钥';
+    byId('externalKeyState').textContent = c.api_key_set ? '已保存' : '未配置';
+    byId('externalKeyState').className = 'st-pill ' + (c.api_key_set ? 'ok' : '');
     byId('modelAutoStart').checked = data.auto_start;
     byId('externalSavedState').textContent = data.version ? '已保存' : '初始配置';
-    modelDirty = false;modelTest = '';testSource = '';chooseSource(data.source, false);renderRuntime();
+    byId('externalSavedState').className = 'st-pill ' + (data.version ? 'ok' : '');
+    modelDirty = false;modelTest = '';testSource = '';chooseSource(data.source, false);updateSaveBars();renderRuntime();
   }
   function fillQcc(data) {
     qcc = data;qccDirty = false;
     byId('qccEnabled').checked = data.enabled;
     for (const [id,v] of Object.entries({qccTimeout:data.timeout_seconds,qccMaxPages:data.max_pages,qccCacheDays:data.cache_ttl_days})) byId(id).value = v;
     byId('qccApiKey').value = '';byId('qccSecretKey').value = '';byId('qccClearKey').checked = false;byId('qccClearSecret').checked = false;
-    byId('qccKeyState').textContent = data.api_key_set ? '已配置，留空保留' : '未配置';
-    byId('qccSecretState').textContent = data.secret_key_set ? '已配置，留空保留' : '未配置';
-    byId('qccConfigState').textContent = data.enabled ? '已启用企业核验' : '已停用；对应核验项为待核验';
+    byId('qccKeyState').textContent = data.api_key_set ? '已配置' : '未配置';
+    byId('qccKeyState').className = 'st-pill ' + (data.api_key_set ? 'ok' : '');
+    byId('qccSecretState').textContent = data.secret_key_set ? '已配置' : '未配置';
+    byId('qccSecretState').className = 'st-pill ' + (data.secret_key_set ? 'ok' : '');
+    byId('qccConfigState').textContent = data.enabled ? '已启用' : '已停用 · 待核验';
+    byId('qccConfigState').className = 'st-pill ' + (data.enabled ? 'ok' : '');
+    updateSaveBars();
     renderInterfaces();
   }
   function renderInterfaces() {
-    byId('qccInterfaceList').innerHTML = interfaces.map(([id,name]) => {
-      const test = qccTests[id];
-      return `<div class="integration-interface"><span>${esc(name)} <small>${id}</small></span><small>${id === '410' ? '手动查询' : '审核必需'}</small><span class="integration-badge ${test ? test.success ? 'running' : 'error' : ''}">${test ? test.success ? '最近测试通过' : '最近测试失败' : '未测试'}</span></div>`;
-    }).join('');
+    byId('qccInterfaceList').innerHTML = `<table class="st-api"><thead><tr><th>接口</th><th>用途</th><th>最近测试</th><th class="right">操作</th></tr></thead><tbody>` +
+      interfaces.map(([id,name]) => {
+        const test = qccTests[id];
+        const status = test ? (test.success ? '<span class="st-pill ok">最近测试通过</span>' : '<span class="st-pill err">最近测试失败</span>') : '<span class="st-pill">未测试</span>';
+        return `<tr><td><b>${esc(name)}</b><small>${id}</small></td><td>${id === '410' ? '<span class="st-pill">手动查询</span>' : '<span class="st-pill info">审核必需</span>'}</td><td>${status}</td><td class="right"><button type="button" class="st-btn sm" data-qcc-test="${id}">测试</button></td></tr>`;
+      }).join('') + '</tbody></table>';
   }
   function renderRuntime() {
     if (models) byId('modelActiveStatus').textContent = models.active_source ? `当前审核来源：${models.active_source === 'local' ? '本地部署' : '外部 API'} · ${models.active_model || ''}` : '尚未配置审核使用的模型';
     if (!runtime) {controls();return;}
     const d = runtime.deployment;
+    byId('localRunName').textContent = d ? `· ${d.model_name}` : '';
     if (!deploymentFilled) {
       if (d) {
         for (const [id,v] of Object.entries({localDevice:d.device,runtimeBackend:d.device,localGpuIndex:d.gpu_index,localModelName:d.model_name,localContext:d.context_length,localConcurrency:d.concurrency,localPort:d.port})) byId(id).value = v;
@@ -105,9 +152,9 @@
       deploymentFilled = true;
     }
     byId('localRuntimeState').textContent = states[runtime.state] || runtime.state;
-    byId('localRuntimeState').className = 'integration-badge ' + runtime.state;
-    byId('localRuntimeInfo').innerHTML = d ? fact('已部署模型',d.model_name) + fact('运行设备',d.device === 'cann' ? `昇腾 NPU ${d.gpu_index} · CANN` : d.device === 'cuda' ? `GPU ${d.gpu_index}` : 'CPU') +
-      fact('上下文 / 同时生成请求数',`${d.context_length} / ${d.concurrency}`) + fact('正在生成的请求',runtime.active_requests) : '<p class="muted-note">尚未部署模型。请先检测设备并准备模型文件。</p>';
+    byId('localRuntimeState').className = 'st-pill dot ' + (stateTones[runtime.state] || '');
+    byId('localRuntimeInfo').innerHTML = d ? fact('运行设备',d.device === 'cann' ? `昇腾 NPU ${d.gpu_index} · CANN` : d.device === 'cuda' ? `GPU ${d.gpu_index}` : 'CPU') +
+      fact('上下文长度',`${count(d.context_length)} tokens`) + fact('同时生成请求数',count(d.concurrency)) + fact('正在生成的请求',count(runtime.active_requests)) : '<div class="st-empty">尚未部署模型。请先检测设备并准备模型文件。</div>';
     byId('modelRuntimeLog').textContent = runtime.logs || '暂无日志';
     const evidencePanel = byId('modelOffloadEvidence'), report = runtime.offload_verification;
     evidencePanel.hidden = !report?.requested_device;
@@ -115,14 +162,14 @@
       const observed = report.observed_offloaded_layers;
       evidencePanel.innerHTML = `<p><strong>最近一次 NPU 验证 · ${esc(report.status === 'confirmed' ? '找到权重加载日志' : '需要现场确认')}</strong></p>` +
         `<p class="muted-note">${esc(formatDate(report.checked_at * 1000))} · ${esc(report.requested_device)} · PID ${esc(report.pid ?? '未知')} · 日志提供的卸载层数：${esc(observed ?? '未知')}。这是最近一次验证记录，当前模型${runtime.state === 'running' ? '运行中' : '未处于运行状态'}。</p>` +
-        (report.warning ? `<p class="integration-feedback warning">${esc(report.warning)}</p>` : '') +
+        (report.warning ? `<p class="st-feedback error">${esc(report.warning)}</p>` : '') +
         `<ul>${(report.evidence || []).map(item => `<li>${esc(item.detail)}</li>`).join('')}</ul>`;
     } else evidencePanel.textContent = '';
-    if (runtime.error) byId('localRuntimeInfo').innerHTML += `<div class="integration-feedback error integration-wide">${esc(runtime.error)}</div>`;
+    if (runtime.error) byId('localRuntimeInfo').innerHTML += `<div class="st-feedback error wide">${esc(runtime.error)}</div>`;
     const selectedRuntime = runtime.runtimes?.[value('runtimeBackend')];
     const ready = selectedRuntime?.ready ?? runtime.runtime_ready, installed = selectedRuntime?.installed;
     byId('runtimeInstallState').textContent = ready ? `运行组件已就绪${installed?.version ? ' · ' + installed.version : ''}` : '尚未安装所选运行组件';
-    byId('runtimeInstallState').className = 'integration-badge' + (ready ? ' running' : '');
+    byId('runtimeInstallState').className = 'st-pill ' + (ready ? 'ok' : 'warn');
     byId('runtimePlatform').textContent = runtime.platform ? `${runtime.platform.system} · ${runtime.platform.arch}${value('runtimeBackend') === 'cann' ? ' · 昇腾 CANN' : runtime.platform.supported ? ' · 自动匹配安装包' : ' · 暂不支持自动安装'}` : '';
     byId('cannInstallLog').textContent = runtime.install_logs || '暂无日志';
     const task = runtime.task || runtime.tasks?.[0];
@@ -251,18 +298,33 @@
     if (action === 'cancel-task') {await post('/api/models/tasks/cancel');feedback('已请求取消，正在等待当前步骤安全结束。');}
     await refreshRuntime();
   }
-  window.IntegrationSettings = {open};
-  document.addEventListener('DOMContentLoaded',() => {
-    document.querySelectorAll('[data-settings-tab]').forEach(button => button.addEventListener('click',() => {
+  window.IntegrationSettings = {open,deployStepStates};
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-settings-tab]').forEach(button => button.addEventListener('click', () => {
       const selected = button.dataset.settingsTab;
       history.replaceState(null,'',`#settings/${selected}`);open(selected);
     }));
-    document.querySelectorAll('[data-model-source]').forEach(button => button.addEventListener('click',() => chooseSource(button.dataset.modelSource)));
-    document.querySelectorAll('[data-integration-action]').forEach(button => button.addEventListener('click',() => run(() => handle(button.dataset.integrationAction))));
+    document.querySelectorAll('[data-model-source]').forEach(button => button.addEventListener('click', () => chooseSource(button.dataset.modelSource)));
+    document.querySelectorAll('[data-integration-action]').forEach(button => button.addEventListener('click', () => run(() => handle(button.dataset.integrationAction))));
     byId('externalModelForm').addEventListener('input',invalidateModel);
     byId('modelAutoStart').addEventListener('change',invalidateModel);
     byId('externalModelForm').addEventListener('submit',event => {event.preventDefault();run(() => saveModel('external',true));});
-    byId('localModelFile').addEventListener('change',controls);
+    byId('localModelFile').addEventListener('change',() => {controls();renderDeploySteps();});
+    byId('modelSave').addEventListener('click',() => run(() => handle(source === 'local' ? 'save-local' : 'save-external')));
+    byId('modelDiscard').addEventListener('click',() => run(() => handle('refresh-models')));
+    byId('modelDeployToggle').addEventListener('click',() => {
+      deployTouched = true;
+      const body = byId('modelDeployBody');
+      body.hidden = !body.hidden;
+      byId('modelDeployToggle').textContent = body.hidden ? '展开步骤' : '收起步骤';
+    });
+    byId('qccDiscard').addEventListener('click',() => run(() => handle('refresh-qcc')));
+    byId('qccInterfaceList').addEventListener('click',event => {
+      const button = event.target.closest('[data-qcc-test]');
+      if (!button) return;
+      byId('qccTestApi').value = button.dataset.qccTest;
+      byId('qccTestQuery').focus();
+    });
     for (const id of ['runtimeBackend','localDevice']) byId(id).addEventListener('change',() => {
       deviceChosen=true;
       byId(id === 'runtimeBackend' ? 'localDevice' : 'runtimeBackend').value=value(id);
@@ -276,12 +338,14 @@
           model_file:value('localModelFile'),model_name:value('localModelName'),
           device:value('localDevice'),gpu_index:number('localGpuIndex'),context_length:number('localContext'),
           concurrency:number('localConcurrency'),port:number('localPort')});
-        modelTest = '';testSource = '';feedback('已提交部署，完成文件和生成验证后保持停止状态。');await refreshRuntime();
+        modelTest = '';testSource='';feedback('已提交部署，完成文件和生成验证后保持停止状态。');await refreshRuntime();
       });
     });
     byId('qccConfigForm').addEventListener('input',() => {
       qccDirty = true;qccTests = {};renderInterfaces();byId('qccTestResult').textContent = '';
       byId('qccConfigState').textContent = '有未保存的更改';
+      byId('qccConfigState').className = 'st-pill warn';
+      updateSaveBars();
     });
     byId('qccConfigForm').addEventListener('submit',event => {event.preventDefault();run(async () => {
       const result = await api('/api/settings/qcc',{method:'PUT',body:JSON.stringify(qccPayload())});
@@ -299,7 +363,7 @@
     });});
     window.addEventListener('hashchange',() => {if (location.hash.startsWith('#settings/')) open();});
     window.addEventListener('beforeunload',event => {if (modelDirty || qccDirty) {event.preventDefault();event.returnValue = '';}});
-    renderInterfaces();controls();
+    renderInterfaces();updateSaveBars();renderDeploySteps();controls();
     if (location.hash.startsWith('#settings/')) open();
     setInterval(() => {if (state.view === 'settings' && tab === 'models' && !document.hidden && !busy) refreshRuntime().catch(error => feedback(error.message,true));},2500);
   });
