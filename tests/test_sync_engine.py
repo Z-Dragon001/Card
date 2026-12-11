@@ -62,7 +62,10 @@ def test_disappeared_old_hot_application_gets_real_status_not_guessed(tmp_path):
     engine,store,repo,source=engine_for(tmp_path,[])
     repo.apply({**application('已提交'),'申请时间':'2026-01-01'},'NEW','LIST',engine.epoch,1)
     engine.enqueue_partition('HOT','NEW','已提交','')
-    engine.step();engine.step()
+    for _ in range(4):
+        engine.step()
+        with store.connect() as c:found=c.execute("SELECT COUNT(*) FROM sync_items WHERE kind='CHECK'").fetchone()[0]
+        if found:break
     with store.connect() as c:
         assert c.execute("SELECT COUNT(*) FROM sync_items WHERE kind='CHECK'").fetchone()[0]==1
         c.execute("UPDATE sync_items SET priority=-1 WHERE kind='CHECK'")

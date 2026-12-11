@@ -93,7 +93,12 @@ class BusinessRepository:
             c.execute('UPDATE business_state SET revision=revision+1,reference_revision=reference_revision+1,updated_at=? WHERE id=1',(now,))
         if component=='LIST' and quality=='COMPLETE':
             # Persist work before acknowledging this list page. No failed component is treated as complete.
-            for kind,priority in [('DETAIL',15),('OPERATORS',16),('FACE',25)]+([('FINISH',17)] if record.application_status in CARD_COMPLETED_STATUSES else []):
+            # OPERATORS 只对申请了操作员卡的记录有意义；NONE 不产生任务，质量规则也不会要求。
+            kinds=[('DETAIL',15)]
+            if record.operator_request_state.value!='NONE':kinds.append(('OPERATORS',16))
+            if record.application_status in CARD_COMPLETED_STATUSES:kinds.append(('FINISH',17))
+            kinds.append(('FACE',25))
+            for kind,priority in kinds:
                 self.store.enqueue(f'{kind}:{business_type}:{no}',kind,{'business_type':business_type,'application_no':no},priority,
                                    connection=c,refresh=changed or quality_changed)
         return changed

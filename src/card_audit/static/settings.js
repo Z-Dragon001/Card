@@ -1,6 +1,6 @@
 /* Data alignment controls. Configuration edits are never overwritten by status polling. */
 const syncStateLabels={STOPPED:'已停止',STARTING:'启动中',WAITING_LOGIN:'等待登录',RUNNING:'正在同步',WAITING:'等待下轮',COOLDOWN:'源站频控冷却',STOPPING:'正在停止',ERROR:'运行异常',INTERRUPTED:'已中断'};
-const syncFieldMap={hot_interval_seconds:'syncHotInterval',warm_interval_seconds:'syncWarmInterval',recent_interval_seconds:'syncRecentInterval',recent_days:'syncRecentDays',history_interval_seconds:'syncHistoryInterval',active_detail_interval_seconds:'syncActiveDetailInterval',final_detail_interval_seconds:'syncFinalDetailInterval',resume_overlap_days:'syncResumeDays',min_request_interval_seconds:'syncRequestInterval',pause_every:'syncPauseEvery',pause_seconds:'syncPauseSeconds',page_size:'syncPageSize',max_pages:'syncMaxPages',retry_limit:'syncRetryLimit'};
+const syncFieldMap={hot_interval_seconds:'syncHotInterval',warm_interval_seconds:'syncWarmInterval',recent_interval_seconds:'syncRecentInterval',terminal_scan_interval_seconds:'syncTerminalInterval',recent_days:'syncRecentDays',history_interval_seconds:'syncHistoryInterval',active_detail_interval_seconds:'syncActiveDetailInterval',final_detail_interval_seconds:'syncFinalDetailInterval',face_refresh_interval_seconds:'syncFaceInterval',resume_overlap_days:'syncResumeDays',min_request_interval_seconds:'syncRequestInterval',pause_every:'syncPauseEvery',pause_seconds:'syncPauseSeconds',page_size:'syncPageSize',max_pages:'syncMaxPages',retry_limit:'syncRetryLimit'};
 let syncLoaded=false,syncDirty=false,syncDefaults=null,syncSnapshot=null,syncRecordKind='logs',syncRecordPage=1,syncRecordSequence=0,syncBusy=false,syncRevision=null,syncPane='config';
 
 /* —— 纯函数：设置页的展示换算，单独可测 —— */
@@ -100,7 +100,7 @@ async function saveSyncSettings(quiet=false) {
   if (!$('#syncSettingsForm').reportValidity())throw new Error('请检查同步配置中的日期和数值');
   const data=await api('/api/settings/data-sync',{method:'PUT',body:JSON.stringify(readSyncSettings())});
   setSyncDirty(false);
-  $('#syncSettingsFeedback').textContent='配置已保存，运行中的调度会读取新频率。浏览器选择在下次启动时生效。';
+  $('#syncSettingsFeedback').textContent=data.message || '配置已保存，运行中的调度会读取新频率。浏览器选择在下次启动时生效。';
   if (!quiet)toast('同步配置已保存');
   return data;
 }

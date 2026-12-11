@@ -31,10 +31,12 @@ class SyncSettings(BaseModel):
     hot_interval_seconds: int=Field(default=60,ge=15,le=86400)
     warm_interval_seconds: int=Field(default=300,ge=30,le=604800)
     recent_interval_seconds: int=Field(default=900,ge=60,le=604800)
+    terminal_scan_interval_seconds: int=Field(default=3600,ge=300,le=604800)
     recent_days: int=Field(default=3,ge=1,le=90)
     history_interval_seconds: int=Field(default=86400,ge=300,le=2592000)
     active_detail_interval_seconds: int=Field(default=300,ge=60,le=604800)
     final_detail_interval_seconds: int=Field(default=86400,ge=300,le=2592000)
+    face_refresh_interval_seconds: int=Field(default=604800,ge=300,le=2592000)
     resume_overlap_days: int=Field(default=1,ge=1,le=30)
     auto_resume: bool=True
     browser: str='edge'

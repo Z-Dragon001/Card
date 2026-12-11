@@ -4,6 +4,7 @@ from datetime import date,datetime,time,UTC
 from zoneinfo import ZoneInfo
 from fastapi import APIRouter,HTTPException,Query,Request
 
+from .budget import planned_request_rate
 from .models import SyncSettings
 
 router=APIRouter(prefix='/api')
@@ -22,7 +23,9 @@ def manager_for(request,control=False):
 @router.get('/settings/data-sync')
 def settings(request:Request):
     manager=manager_for(request)
-    return {'settings':manager.store.settings(),'defaults':SyncSettings(),'live_enabled':manager.store.live_enabled()}
+    current=manager.store.settings();counts=manager.store.application_counts()
+    return {'settings':current,'defaults':SyncSettings(),'live_enabled':manager.store.live_enabled(),
+            'budget':planned_request_rate(current,total_records=counts['total'],terminal_records=counts['terminal'])}
 
 
 @router.put('/settings/data-sync')
@@ -31,11 +34,24 @@ def save_settings(payload:SyncSettings,request:Request):
     if manager.store.runtime()['desired_running'] and not payload.start_date:raise HTTPException(422,'运行中不能清空历史起始日期，请先停止同步')
     result=manager.store.save_settings(payload)
     manager.store.log('INFO','同步配置已保存，运行中的调度将读取新频率；浏览器选择在下次启动生效')
-    return {'settings':result,'message':'配置已保存'}
+    counts=manager.store.application_counts()
+    budget=planned_request_rate(result,total_records=counts['total'],terminal_records=counts['terminal'])
+    message='配置已保存'+('；'+budget['warning'] if budget['warning'] else '')
+    return {'settings':result,'message':message,'budget':budget}
 
 
 @router.get('/data-sync/status')
 def status(request:Request):return manager_for(request).store.status()
+
+
+@router.get('/data-sync/metrics')
+def metrics(request:Request,minutes:int=Query(60,ge=1,le=1440)):
+    data=manager_for(request).store.metrics(minutes)
+    totals={}
+    for row in data['buckets']:
+        item=totals.setdefault(row['kind'],{'kind':row['kind'],'requests':0,'errors':0,'total_ms':0,'rate_limited':0})
+        for key in ('requests','errors','total_ms','rate_limited'):item[key]+=int(row[key] or 0)
+    return {**data,'totals':sorted(totals.values(),key=lambda item:item['kind'])}
 
 
 @router.post('/data-sync/start',status_code=202)

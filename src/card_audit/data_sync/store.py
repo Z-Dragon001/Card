@@ -8,7 +8,7 @@ import re
 import sqlite3
 import uuid
 
-from .models import SyncSettings
+from .models import SyncSettings, TERMINAL_STATUSES
 
 
 def utcnow():
@@ -55,6 +55,10 @@ class SyncStore:
                     due_at TEXT NOT NULL,last_success_at TEXT,attempts INTEGER NOT NULL DEFAULT 0,epoch INTEGER,
                     error TEXT NOT NULL DEFAULT '');
                 CREATE INDEX IF NOT EXISTS idx_sync_due ON sync_items(state,due_at,priority);
+                CREATE TABLE IF NOT EXISTS sync_metrics(bucket TEXT NOT NULL,kind TEXT NOT NULL,
+                    requests INTEGER NOT NULL DEFAULT 0,errors INTEGER NOT NULL DEFAULT 0,
+                    total_ms INTEGER NOT NULL DEFAULT 0,rate_limited INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(bucket,kind));
                 CREATE TABLE IF NOT EXISTS business_state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL DEFAULT 0,
                     reference_revision INTEGER NOT NULL DEFAULT 0,updated_at TEXT);
                 INSERT OR IGNORE INTO business_state(id) VALUES(1);
@@ -86,6 +90,27 @@ class SyncStore:
         with self.connect() as c:
             c.execute('UPDATE sync_settings SET settings_json=?,revision=revision+1 WHERE id=1',(settings.model_dump_json(),))
         return settings
+
+    def application_counts(self):
+        placeholders=','.join('?' for _ in TERMINAL_STATUSES)
+        with self.connect() as c:
+            row=c.execute(f"SELECT COUNT(*),SUM(CASE WHEN status IN ({placeholders}) THEN 1 ELSE 0 END) FROM applications",TERMINAL_STATUSES).fetchone()
+        return {'total':int(row[0] or 0),'terminal':int(row[1] or 0)}
+
+    def record_metric(self,kind,duration_ms,error=False,rate_limited=False):
+        bucket=utcnow().replace(second=0,microsecond=0).isoformat()
+        with self.connect() as c:
+            c.execute('''INSERT INTO sync_metrics(bucket,kind,requests,errors,total_ms,rate_limited)
+                VALUES(?,?,1,?,?,?)
+                ON CONFLICT(bucket,kind) DO UPDATE SET requests=requests+1,errors=errors+excluded.errors,
+                    total_ms=total_ms+excluded.total_ms,rate_limited=rate_limited+excluded.rate_limited''',
+                (bucket,kind,int(bool(error)),max(0,int(duration_ms)),int(bool(rate_limited))))
+
+    def metrics(self,minutes=60):
+        since=utcnow()-timedelta(minutes=max(1,min(1440,int(minutes))))
+        with self.connect() as c:
+            rows=[dict(row) for row in c.execute("SELECT * FROM sync_metrics WHERE bucket>=? ORDER BY bucket,kind",(since.isoformat(),))]
+        return {'since':since.isoformat(),'buckets':rows}
 
     def live_enabled(self):
         with self.connect() as c:return bool(c.execute('SELECT live_enabled FROM sync_settings WHERE id=1').fetchone()[0])

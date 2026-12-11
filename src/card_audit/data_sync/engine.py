@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date,datetime,timedelta
 import hashlib
 import json
+import time
 
 from .models import (BUSINESSES,STATUSES,HOT_STATUSES,WARM_STATUSES,TERMINAL_STATUSES,CARD_COMPLETED_STATUSES,
     SourceError,FilterMismatch,LoginRequired,today_cn)
@@ -18,20 +19,25 @@ class SyncEngine:
         self.settings=store.settings();self.steps=0;self.last_seed=None
         self.seeded_settings=self.settings.model_dump_json()
 
-    def interval(self,kind):
+    def interval(self,kind,status=None):
+        if kind=='RECENT' and status in TERMINAL_STATUSES:
+            return self.settings.terminal_scan_interval_seconds
         return {'HOT':self.settings.hot_interval_seconds,'WARM':self.settings.warm_interval_seconds,
                 'RECENT':self.settings.recent_interval_seconds,'BASE':self.settings.history_interval_seconds,
                 'CHECK':self.settings.hot_interval_seconds}.get(kind,self.settings.active_detail_interval_seconds)
 
-    def enqueue_partition(self,kind,business,status,day,priority=None):
+    def enqueue_partition(self,kind,business,status,day,priority=None,connection=None):
         key=f'{kind}:{business}:{status}:{day}'
         priority=priority if priority is not None else {'HOT':0,'WARM':5,'RECENT':8,'BASE':30}.get(kind,5)
         payload={'scope_kind':kind,'business_type':business,'status':status,'day':day,'partition_id':key}
-        with self.store.connect() as c:
+        def write(c):
             self.store.fence(c,self.epoch)
             c.execute('INSERT OR IGNORE INTO sync_partitions(id,kind,business_type,status,day) VALUES(?,?,?,?,?)',(key,kind,business,status,day))
+            # 只负责新分区首次入队；已完成任务的下次到期由 complete(interval) 决定。
             self.store.enqueue(key,'LIST',payload,priority,connection=c)
-            c.execute("UPDATE sync_items SET state='PENDING',due_at=? WHERE task_key=? AND state='COMPLETE'",(iso(),key))
+        if connection is not None:write(connection)
+        else:
+            with self.store.connect() as c:write(c)
 
     def seed_schedule(self):
         settings=self.store.settings();changed=settings.model_dump_json()!=self.seeded_settings;self.settings=settings
@@ -45,7 +51,7 @@ class SyncEngine:
                         scope_kind=payload.get('scope_kind','BASE')
                         # 历史分区只爬一次；设置变更不得把它重新排队。
                         if scope_kind=='BASE':continue
-                        seconds=self.interval(scope_kind)
+                        seconds=self.interval(scope_kind,payload.get('status'))
                     else:
                         record=c.execute('SELECT status FROM applications WHERE business_type=? AND application_no=?',(payload['business_type'],payload['application_no'])).fetchone()
                         seconds=settings.final_detail_interval_seconds if record and record[0] in TERMINAL_STATUSES else settings.active_detail_interval_seconds
@@ -57,23 +63,22 @@ class SyncEngine:
         with self.store.connect() as c:
             self.store.fence(c,self.epoch)
             c.execute("UPDATE sync_items SET state='COMPLETE' WHERE kind='LIST' AND state!='RUNNING' AND task_key IN (SELECT id FROM sync_partitions WHERE kind='RECENT' AND (day<? OR day>?))",(recent_start,today.isoformat()))
-        for business in settings.business_types:
-            for status in settings.statuses:
-                if status in HOT_STATUSES:self.enqueue_partition('HOT',business,status,'')
-                elif status in WARM_STATUSES:self.enqueue_partition('WARM',business,status,'')
-                for offset in range(settings.recent_days):
-                    day=today-timedelta(days=offset)
-                    if day>=settings.start_date:self.enqueue_partition('RECENT',business,status,day.isoformat())
-        with self.store.connect() as c:
+            for business in settings.business_types:
+                for status in settings.statuses:
+                    if status in HOT_STATUSES:self.enqueue_partition('HOT',business,status,'',connection=c)
+                    elif status in WARM_STATUSES:self.enqueue_partition('WARM',business,status,'',connection=c)
+                    for offset in range(settings.recent_days):
+                        day=today-timedelta(days=offset)
+                        if day>=settings.start_date:self.enqueue_partition('RECENT',business,status,day.isoformat(),connection=c)
             existing={(r[0],r[1],r[2]) for r in c.execute("SELECT day,business_type,status FROM sync_partitions WHERE kind='BASE'")}
-        day=today;seeded=0
-        while day>=settings.start_date and seeded<7:
-            value=day.isoformat()
-            if any((value,b,s) not in existing for b in settings.business_types for s in settings.statuses):
-                for business in settings.business_types:
-                    for status in settings.statuses:self.enqueue_partition('BASE',business,status,value)
-                seeded+=1
-            day-=timedelta(days=1)
+            day=today;seeded=0
+            while day>=settings.start_date and seeded<7:
+                value=day.isoformat()
+                if any((value,b,s) not in existing for b in settings.business_types for s in settings.statuses):
+                    for business in settings.business_types:
+                        for status in settings.statuses:self.enqueue_partition('BASE',business,status,value,connection=c)
+                    seeded+=1
+                day-=timedelta(days=1)
         self.last_seed=utcnow()
         self.seeded_settings=settings.model_dump_json()
         # Existing Excel facts stay available, but also need live components.
@@ -82,14 +87,19 @@ class SyncEngine:
         with self.store.connect() as c:
             self.store.fence(c,self.epoch)
             placeholders=','.join('?' for _ in settings.business_types)
-            rows=c.execute(f"SELECT business_type,application_no,status FROM applications a WHERE business_type IN ({placeholders}) AND NOT EXISTS (SELECT 1 FROM sync_items t WHERE t.task_key='DETAIL:'||a.business_type||':'||a.application_no) LIMIT 200",settings.business_types).fetchall()
+            rows=c.execute(f"SELECT business_type,application_no,status,json_extract(record_json,'$.operator_request_state') AS operator_state FROM applications a WHERE business_type IN ({placeholders}) AND NOT EXISTS (SELECT 1 FROM sync_items t WHERE t.task_key='DETAIL:'||a.business_type||':'||a.application_no) LIMIT 200",settings.business_types).fetchall()
             for row in rows:
-                for kind,priority in [('DETAIL',15),('OPERATORS',16),('FACE',25)]+([('FINISH',17)] if row['status'] in CARD_COMPLETED_STATUSES else []):
+                kinds=[('DETAIL',15)]
+                if row['operator_state']!='NONE':kinds.append(('OPERATORS',16))
+                if row['status'] in CARD_COMPLETED_STATUSES:kinds.append(('FINISH',17))
+                kinds.append(('FACE',25))
+                for kind,priority in kinds:
                     self.store.enqueue(f'{kind}:{row[0]}:{row[1]}',kind,{'business_type':row[0],'application_no':row[1]},priority,connection=c)
 
     def step(self):
         self.steps+=1
-        lane='cold' if self.steps%9==0 else 'detail' if self.steps%3==0 else 'warm' if self.steps%9==4 else None
+        slot=self.steps%8
+        lane='cold' if slot==0 else 'warm' if slot==4 else 'detail' if slot in (1,3,5,7) else None
         task=self.store.claim(self.epoch,lane=lane)
         if not task and lane:task=self.store.claim(self.epoch)
         if not task:return False
@@ -101,13 +111,16 @@ class SyncEngine:
         if expired_recent or payload['business_type'] not in settings.business_types or stale_status:
             self.store.complete(task['id'],self.epoch);return True
         self.settings=settings
+        started=time.monotonic()
         try:
             if task['kind']=='LIST':self._list(task)
             else:self._component(task)
         except LoginRequired:
+            self.store.record_metric(task['kind'],(time.monotonic()-started)*1000,error=True,rate_limited=True)
             self.store.fail(task,self.epoch,'登录已失效，等待重新登录',delay=5)
             raise
         except (SourceError,ValueError) as error:
+            self.store.record_metric(task['kind'],(time.monotonic()-started)*1000,error=True,rate_limited='频控' in str(error))
             if task['kind']=='CHECK':
                 record=self.repository.get_record(payload['business_type'],payload['application_no'])
                 if record:
@@ -119,6 +132,8 @@ class SyncEngine:
             delay=min(1800,15*2**min(task['attempts'],7))
             if task['attempts']+1>=self.settings.retry_limit:delay=max(900,self.settings.warm_interval_seconds)
             self.store.fail(task,self.epoch,str(error),delay=delay)
+        else:
+            self.store.record_metric(task['kind'],(time.monotonic()-started)*1000)
         return True
 
     @staticmethod
@@ -164,7 +179,7 @@ class SyncEngine:
                 clean={k:v for k,v in p.items() if k not in CURSOR_KEYS}
                 self.store.update_task(task['id'],clean,self.epoch,connection=c)
                 # 历史按日分区一次爬完即终态，不再每 history_interval 重扫。
-                self.store.complete(task['id'],self.epoch,None if p['scope_kind']=='BASE' else self.interval(p['scope_kind']),connection=c)
+                self.store.complete(task['id'],self.epoch,None if p['scope_kind']=='BASE' else self.interval(p['scope_kind'],p.get('status')),connection=c)
             return
         if page_number>=self.settings.max_pages and p.get('raw_seen',0)+len(page.rows)<page.total:
             raise SourceError('达到分页上限，当前范围未完成；请提高分页上限或缩小范围')
@@ -199,6 +214,12 @@ class SyncEngine:
                 if status in CARD_COMPLETED_STATUSES:
                     self.store.enqueue(f'FINISH:{p["business_type"]}:{p["application_no"]}','FINISH',p,17,connection=c,refresh=True)
                 interval=self.settings.final_detail_interval_seconds if status in TERMINAL_STATUSES else self.settings.hot_interval_seconds if status in HOT_STATUSES else self.settings.warm_interval_seconds
+            elif task['kind']=='FINISH':
+                # 办结资料是终态快照，成功取得后不再按天重取；失败仍走重试。
+                interval=None
+            elif task['kind']=='FACE':
+                # 人脸明细不参与审核质量规则：终态只取一次，活跃申请按较长周期复核。
+                interval=None if record.application_status in TERMINAL_STATUSES else self.settings.face_refresh_interval_seconds
             else:interval=self.settings.final_detail_interval_seconds if record.application_status in TERMINAL_STATUSES else self.settings.active_detail_interval_seconds
             self.store.complete(task['id'],self.epoch,interval,connection=c)
 

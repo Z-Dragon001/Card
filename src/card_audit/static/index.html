@@ -284,13 +284,15 @@
                     <div class="st-grp">
                       <h4>回看与历史<small>补漏与断点续采</small></h4>
                       <div class="st-f"><label for="syncRecentDays">近期回看天数</label><div class="st-in"><input id="syncRecentDays" type="number" min="1" max="90" value="3" required/><span class="u">天</span></div><small>包含今天，补抓快速流转的申请。</small></div>
-                      <div class="st-f"><label for="syncHistoryInterval">历史巡检周期</label><div class="st-in"><input id="syncHistoryInterval" type="number" min="300" max="2592000" value="86400" required/><span class="u">秒</span><span class="h" data-duration-for="syncHistoryInterval"></span></div><small>积压任务持续轮巡。</small></div>
+                      <div class="st-f"><label for="syncTerminalInterval">终态补漏周期</label><div class="st-in"><input id="syncTerminalInterval" type="number" min="300" max="604800" value="3600" required/><span class="u">秒</span><span class="h" data-duration-for="syncTerminalInterval"></span></div><small>已处理、强制办结、退单的近期列表复核。</small></div>
+                      <div class="st-f"><label for="syncHistoryInterval">历史覆盖时效窗口</label><div class="st-in"><input id="syncHistoryInterval" type="number" min="300" max="2592000" value="86400" required/><span class="u">秒</span><span class="h" data-duration-for="syncHistoryInterval"></span></div><small>用于判断历史覆盖是否过期；历史分区只爬一次。</small></div>
                       <div class="st-f"><label for="syncResumeDays">恢复重叠回看天数</label><div class="st-in"><input id="syncResumeDays" type="number" min="1" max="30" value="1" required/><span class="u">天</span></div><small>中断日期从首页重扫，旧未结申请持续跟踪。</small></div>
                     </div>
                     <div class="st-grp">
                       <h4>资料刷新<small>详情与操作员</small></h4>
                       <div class="st-f"><label for="syncActiveDetailInterval">活跃申请详情刷新</label><div class="st-in"><input id="syncActiveDetailInterval" type="number" min="60" max="604800" value="300" required/><span class="u">秒</span><span class="h" data-duration-for="syncActiveDetailInterval"></span></div><small>资料变化时优先补齐，不仅依赖修改时间。</small></div>
                       <div class="st-f"><label for="syncFinalDetailInterval">已办结详情刷新</label><div class="st-in"><input id="syncFinalDetailInterval" type="number" min="300" max="2592000" value="86400" required/><span class="u">秒</span><span class="h" data-duration-for="syncFinalDetailInterval"></span></div><small>已处理、强制办结资料定期复核。</small></div>
+                      <div class="st-f"><label for="syncFaceInterval">人脸核验刷新</label><div class="st-in"><input id="syncFaceInterval" type="number" min="300" max="2592000" value="604800" required/><span class="u">秒</span><span class="h" data-duration-for="syncFaceInterval"></span></div><small>终态只取一次；活跃申请按此周期复核。</small></div>
                     </div>
                   </div>
                   <div class="st-hr"></div>
@@ -667,7 +669,7 @@
     <script src="/assets/management.js?v=20261212.1" defer></script>
     <script src="/assets/charts.js?v=20261208.1" defer></script>
     <script src="/assets/risk.js?v=20261211.1" defer></script>
-    <script src="/assets/settings.js?v=20261213.1" defer></script>
+    <script src="/assets/settings.js?v=20261213.2" defer></script>
     <script src="/assets/integrations.js?v=20261213.1" defer></script>
     <script src="/assets/app.js?v=20261201.1" defer></script>
     <script src="/assets/auth.js?v=20261213.1" defer></script>
