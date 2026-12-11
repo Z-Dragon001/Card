@@ -22,6 +22,7 @@ class AuditService:
         self.enterprise_risk_service=enterprise_risk_service
         self.integration_service=None;self._provider_snapshots={}
         self._index_lock=threading.RLock();self._indexes={}
+        self._batch_lock=threading.Lock();self._running_batches=set()
 
     def _association_index(self,business_type):
         info=self.data_source.info(business_type)
@@ -177,29 +178,95 @@ class AuditService:
     def create_batch(self,request):
         now=datetime.now(UTC)
         job=BatchJob(job_id=str(uuid.uuid4()),status='PENDING',total=len(request.application_nos),business_type=request.business_type,
-            created_at=now,updated_at=now,application_nos=request.application_nos,
+            created_at=now,updated_at=now,application_nos=request.application_nos,pending_nos=list(request.application_nos),
+            include_enterprise_check=request.include_enterprise_check,include_llm_summary=request.include_llm_summary,
             filters=request.model_dump(mode='json',exclude={'application_nos'}),policy_snapshot=self.rule_engine.policy_snapshot())
         providers=self._providers()
         self._provider_snapshots[job.job_id]=providers
         job.integration_versions=providers.versions if providers else {}
         self.store.save_batch(job);return job
 
-    def run_batch(self,job_id,request):
+    def run_batch(self,job_id,request=None):
+        """Audit every application still pending. Stops (PAUSED_ACCOUNT) the moment Qichacha reports an account problem, so a
+        job never keeps paying for calls that are certain to fail; ``resume_batch`` later continues from exactly where it stopped."""
         job=self.store.get_batch(job_id)
         if not job:return
-        job.status='RUNNING';job.updated_at=datetime.now(UTC);self.store.save_batch(job)
-        providers=self._provider_snapshots.pop(job_id,None) or self._providers()
+        with self._batch_lock:
+            if job_id in self._running_batches:return
+            self._running_batches.add(job_id)
+        try:self._run_batch(job)
+        finally:
+            with self._batch_lock:self._running_batches.discard(job_id)
+
+    def _run_batch(self,job):
+        # A job created before resumable batches existed has no pending list: derive it from what was never audited.
+        if not job.pending_nos and not job.unverified_nos and job.status=='PENDING' and not job.audit_ids:
+            job.pending_nos=list(job.application_nos)
+        job.status='RUNNING';job.pause_reason='';job.pause_message='';job.updated_at=datetime.now(UTC);self.store.save_batch(job)
+        providers=self._provider_snapshots.pop(job.job_id,None) or self._providers()
+        queue=list(dict.fromkeys([*job.unverified_nos,*job.pending_nos]))
+        job.unverified_nos=[]
+        halt=threading.Event();lock=threading.Lock();gate=threading.Lock()
         def run(number):
-            return self.audit_single(SingleAuditRequest(application_no=number,business_type=request.business_type,
-                include_enterprise_check=request.include_enterprise_check,include_llm_summary=request.include_llm_summary),job_id,job.policy_snapshot or None,providers)
+            # Checked and set under one lock: the application that sees the account problem closes the gate for every later one
+            # *before* it returns, so no further application starts a (possibly billed) call after that.
+            with gate:
+                if halt.is_set():return number,None,'skipped'
+            try:
+                result=self.audit_single(SingleAuditRequest(application_no=number,business_type=job.business_type,
+                    include_enterprise_check=job.include_enterprise_check,include_llm_summary=job.include_llm_summary),job.job_id,job.policy_snapshot or None,providers)
+            except Exception as exc:
+                return number,None,f'{type(exc).__name__}: {exc}'
+            if job.include_enterprise_check and self._account_issue(result):
+                with gate:halt.set()
+            return number,result,None
         with ThreadPoolExecutor(max_workers=self.batch_max_workers) as executor:
-            futures={executor.submit(run,n):n for n in request.application_nos}
+            futures={executor.submit(run,n):n for n in queue}
             for future in as_completed(futures):
-                try:
-                    result=future.result();job.audit_ids.append(result.audit_id)
-                    job.high_risk+=int(result.computed_risk_level==RiskLevel.HIGH)
-                except Exception as exc:
-                    job.failed+=1;job.errors.append({'application_no':futures[future],'error':f'{type(exc).__name__}: {exc}'})
-                job.completed+=1;job.updated_at=datetime.now(UTC);self.store.save_batch(job)
-        job.status='COMPLETED_WITH_ERRORS' if job.failed else 'COMPLETED'
-        job.updated_at=datetime.now(UTC);self.store.save_batch(job)
+                number,result,error=future.result()
+                with lock:
+                    if error=='skipped':continue                      # stays in pending_nos for the resume
+                    if number in job.pending_nos:job.pending_nos.remove(number)
+                    if result is None:
+                        job.failed+=1;job.errors.append({'application_no':number,'error':error})
+                    else:
+                        job.audit_ids.append(result.audit_id)
+                        job.high_risk+=int(result.computed_risk_level==RiskLevel.HIGH)
+                        issue=self._account_issue(result) if job.include_enterprise_check else None
+                        if issue:
+                            # The audit was saved (as 待核验, never as "no risk"); it is redone on resume, once the account works again.
+                            job.unverified_nos.append(number)
+                            if not job.pause_reason:
+                                job.pause_reason,job.pause_message=issue
+                            halt.set()
+                    job.completed=job.total-len(job.pending_nos)-len(job.unverified_nos)
+                    job.updated_at=datetime.now(UTC);self.store.save_batch(job)
+        with lock:
+            job.completed=job.total-len(job.pending_nos)-len(job.unverified_nos)
+            if job.pause_reason:
+                job.status='PAUSED_ACCOUNT'
+            else:
+                job.status='COMPLETED_WITH_ERRORS' if job.failed else 'COMPLETED'
+            job.updated_at=datetime.now(UTC);self.store.save_batch(job)
+
+    @staticmethod
+    def _account_issue(result):
+        from card_audit.enterprise_risk import enterprise_failure
+        failure=enterprise_failure(result.enterprise_check.raw or {})
+        # "No key configured" is not something that resumes by itself and never worked in this installation: such a job keeps
+        # running exactly as before (every enterprise check shows as pending). Only a configured account that fails pauses it.
+        return (failure[1],failure[2]) if failure and failure[0]=='account' and failure[1]!='not_configured' else None
+
+    def resume_batch(self,job_id):
+        """Continue a paused or interrupted job. Only what is left is audited; finished applications are never repeated."""
+        job=self.store.get_batch(job_id)
+        if job is None:raise KeyError(job_id)
+        if job.status in {'PENDING','RUNNING'}:raise ValueError('任务正在运行')
+        if not job.resumable:raise ValueError('该任务没有需要继续的申请单')
+        if job.include_enterprise_check:
+            enterprise=(self._providers().enterprise if self._providers() else self.enterprise_risk_service)
+            client=getattr(enterprise,'client',None)
+            if client is None or not (getattr(client,'_api_key','x') and getattr(client,'_secret_key','x')):
+                raise PermissionError('企查查 Key 或 SecretKey 未配置，请先到「设置」里配置')
+        job.resume_count+=1;job.status='PENDING';job.updated_at=datetime.now(UTC);self.store.save_batch(job)
+        return job

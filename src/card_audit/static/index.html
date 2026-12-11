@@ -6,7 +6,7 @@
     <meta name="description" content="海关制卡智能辅助审核系统" />
     <title>制卡智能辅助审核</title>
     <link rel="stylesheet" href="/assets/styles.css?v=20261118.1" />
-    <link rel="stylesheet" href="/assets/workspace.css?v=20261204.12" />
+    <link rel="stylesheet" href="/assets/workspace.css?v=20261212.2" />
     <link rel="stylesheet" href="/assets/integrations.css?v=20261201.1" />
   </head>
   <body>
@@ -189,24 +189,30 @@
           </section>
         </section>
 
-        <section id="businessStatsView" class="view" aria-label="业务分析">
-          <div id="statsKpis" class="stats kpi-grid"></div>
-          <div id="statsReviewCoverage" class="review-coverage-strip" aria-live="polite"></div>
-          <div class="business-chart-grid">
-            <section class="panel chart-panel">
-              <div class="panel-head"><div><h2>业务趋势</h2><p id="trendSubtitle">成功办理量：已处理 + 制卡中</p></div><div class="tab-switch"><button type="button" data-trend-mode="time" class="tab-button active">按时间</button><button type="button" data-trend-mode="region" class="tab-button">按地区</button><button type="button" data-trend-mode="industry" class="tab-button">按行业</button></div></div>
-              <div id="trendFilters" class="trend-filters"><select id="statsBusinessType" aria-label="趋势业务类型"><option value="">全部业务</option><option value="NEW">新办</option><option value="REPLACE">补办</option><option value="CANCEL">注销</option><option value="CHANGE">变更</option></select><input id="statsDateFrom" type="date" aria-label="趋势开始日期"/><input id="statsDateTo" type="date" aria-label="趋势结束日期"/><button id="refreshStats" class="secondary-button" type="button">查询</button></div>
-              <div id="businessTrendChart" class="trend-chart" aria-label="业务趋势图"></div>
-            </section>
-            <section class="panel chart-panel">
-              <div class="panel-head"><div><h2>业务构成</h2><p>全量数据 · 四类业务申请占比</p></div></div>
-              <div id="businessMixChart" class="mix-chart"></div>
-            </section>
+        <section id="businessStatsView" class="view" aria-label="数据分析">
+          <div class="ra-head">
+            <div class="ra-parts" id="analysisParts" role="tablist" aria-label="分析类型">
+              <button type="button" class="ra-part active" data-analysis-part="biz" role="tab" aria-selected="true">业务分析</button>
+              <button type="button" class="ra-part" data-analysis-part="risk" role="tab" aria-selected="false">风险分析<span id="riskBadge" class="ra-badge" hidden></span></button>
+            </div>
+            <button id="generateStatsSummary" class="btn pri" type="button">生成分析报告</button>
           </div>
-          <section class="panel summary-panel">
-            <div class="panel-head"><div><h2>智能统计摘要</h2><p>根据实际数据生成分析报告，保留本次统计范围。</p></div><a id="downloadStatsPdf" class="secondary-button hidden">下载 PDF</a></div>
-            <div id="statsSummary" class="stats-summary-empty"><div class="empty-symbol small">析</div><div><strong>准备生成统计总结</strong><p>点击“生成分析摘要”，系统将基于当前统计结果整理趋势、异常和建议关注点。</p></div><button id="generateStatsSummary" class="secondary-button" type="button">生成分析摘要</button></div>
-          </section>
+          <div id="bizPart" class="ra">
+            <nav class="ra-subtabs" id="bizTabs" aria-label="业务分析"></nav>
+            <div id="bizFilters" class="ra-filters" hidden></div>
+            <div id="bizBody" class="ra-body" aria-live="polite"></div>
+          </div>
+          <div id="riskPart" class="ra" hidden>
+            <nav class="ra-subtabs" id="riskTabs" aria-label="风险分析">
+              <button type="button" class="ra-sub active" data-ra-tab="overview">风险总览</button>
+              <button type="button" class="ra-sub" data-ra-tab="flash">快闪型企业</button>
+              <button type="button" class="ra-sub" data-ra-tab="three">三异企业</button>
+            </nav>
+            <div id="riskFilters" class="ra-filters" hidden></div>
+            <div id="riskBody" class="ra-body" aria-live="polite"></div>
+</div>
+          <aside id="riskDrawer" class="ra-drawer" aria-label="详情"><div class="ra-drawer-h"><div><h3 id="riskDrawerTitle"></h3><small id="riskDrawerSub"></small></div><button type="button" id="riskDrawerClose" aria-label="关闭">×</button></div><div id="riskDrawerBody" class="ra-drawer-b"></div><div id="riskDrawerFoot" class="ra-drawer-f" hidden></div></aside>
+          <div id="riskModal" class="ra-modal" hidden><div id="riskModalBox" class="ra-mbox" role="dialog" aria-modal="true"></div></div>
         </section>
 
         <section id="settingsView" class="view" aria-label="设置">
@@ -372,9 +378,27 @@
     <dialog id="riskDeleteDialog" class="edit-dialog risk-dialog"><div class="risk-dialog-head"><h2>删除名单记录</h2></div><p id="riskDeleteMessage" class="risk-dialog-message"></p><div class="risk-dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="riskDeleteConfirm" class="primary-button risk-danger-button" type="button">删除</button></div></dialog>
     <dialog id="auditDetailDialog" class="audit-dialog" aria-label="申请单审核详情"><div id="modalAuditContent"></div></dialog>
     <dialog id="bulkReviewDialog" class="edit-dialog"><div class="dialog-head"><h2>人工复核所选申请</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p class="muted-note">结论按申请单保存，在两种审核方式和后续批次中沿用；撤销操作也保留记录。</p><ul id="bulkReviewApplications" class="bulk-review-applications"></ul><label>人工结论<select id="bulkReviewDecision"><option>无异常</option><option>低风险</option><option>中风险</option><option>高风险</option><option>撤销人工结论</option></select></label><label>复核人员<input id="bulkReviewReviewer" value="海关审核人员"/></label><label>复核说明<textarea id="bulkReviewComment" placeholder="填写核对结果或撤销原因"></textarea></label><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="saveBulkReview" type="button" class="primary-button">保存所选申请的人工结论</button></div></dialog>
-    <dialog id="batchConfirmDialog" class="edit-dialog"><div class="dialog-head"><h2>确认开始历史批量审核</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div><p id="batchConfirmText"></p><p class="muted-note">逐笔执行当前已启用规则，结果保存在独立审核库。</p><div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="confirmStartBatch" type="button" class="primary-button">确定开始</button></div></dialog>
-    <script src="/assets/management.js?v=20261204.1" defer></script>
-    <script src="/assets/charts.js?v=20261102.6" defer></script>
+    <dialog id="batchConfirmDialog" class="edit-dialog batch-confirm">
+      <div class="dialog-head"><h2>确认开始历史批量审核</h2><button type="button" data-close-dialog aria-label="关闭">×</button></div>
+      <p class="bc-scope"><b id="batchConfirmCount">0</b><span>张申请单</span></p>
+      <div id="batchConfirmChips" class="bc-chips"></div>
+      <label id="batchEnterpriseOption" class="bc-option on">
+        <input id="batchEnterpriseCheck" type="checkbox" checked/>
+        <div><div class="bc-title"><span>同时进行企业核验（企查查）</span><em>按次收费</em></div>
+          <p id="batchEnterpriseHint" class="bc-desc"></p></div>
+      </label>
+      <div id="batchEnterpriseCost" class="bc-cost">
+        <div><small>最多调用</small><b id="batchCostCalls">0</b></div>
+        <div><small>申请单</small><b id="batchCostApps">0</b></div>
+        <div><small>每张约</small><b id="batchCostPer">4</b></div>
+      </div>
+      <div id="batchEnterpriseTip" class="bc-tip"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5v.01" stroke-linecap="round"/></svg><span>同一企业有多张申请单时，每张都会调用。企查查余额不足、套餐失效或密钥异常时任务会自动暂停，处理好后在批次卡片上点「继续」，只审核剩下的。</span></div>
+      <div id="batchEnterpriseOff" class="bc-off" hidden>本次不调用企查查，企业核验类规则将显示「待核验」，之后可以对需要的申请单单独补做。</div>
+      <div class="dialog-actions"><button type="button" class="secondary-button" data-close-dialog>取消</button><button id="confirmStartBatch" type="button" class="primary-button">确定开始</button></div>
+    </dialog>
+    <script src="/assets/management.js?v=20261212.1" defer></script>
+    <script src="/assets/charts.js?v=20261208.1" defer></script>
+    <script src="/assets/risk.js?v=20261211.1" defer></script>
     <script src="/assets/settings.js?v=20261102.1" defer></script>
     <script src="/assets/integrations.js?v=20261201.1" defer></script>
     <script src="/assets/app.js?v=20261201.1" defer></script>

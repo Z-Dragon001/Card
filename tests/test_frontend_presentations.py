@@ -320,12 +320,12 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const context=vm.createContext({});
 vm.runInContext(fs.readFileSync('src/card_audit/static/charts.js','utf8'),context);
 vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
-const html=vm.runInContext(`industryChartHtml({industries:[{name:'制造业',applications:3,companies:2,success:2,share:75}],
+const html=vm.runInContext(`industryChartHtml({industries:[{name:'制造业',applications:3,companies:2,processed:2,share:75}],
   industry_coverage:{applications:4,known_applications:3,unknown_applications:1,coverage_rate:75,companies:3,unknown_companies:1}})`,context);
 assert.match(html,/制造业/);
 assert.match(html,/3\s*单/);
 assert.match(html,/75\.00%/);
-const sparse=vm.runInContext(`industryChartHtml({industries:[{name:'制造业',applications:1,companies:1,success:1}],
+const sparse=vm.runInContext(`industryChartHtml({industries:[{name:'制造业',applications:1,companies:1,processed:1}],
   industry_coverage:{applications:3294,known_applications:1,unknown_applications:3293,coverage_rate:0.03}})`,context);
 assert.match(sparse,/0\.03%/,'A real but small coverage must not be displayed as zero');
 assert.match(html,/待补齐/);
@@ -334,7 +334,7 @@ assert.doesNotMatch(html,/模拟|演示|制卡数量/);
 const empty=vm.runInContext('industryChartHtml({industries:[],industry_coverage:{applications:0}})',context);
 assert.match(empty,/暂无/);
 assert.doesNotMatch(empty,/NaN|Infinity/);
-const escaped=vm.runInContext(`industryChartHtml({industries:[{name:'<script>',applications:1,companies:1,success:1,share:100}],industry_coverage:{applications:1}})`,context);
+const escaped=vm.runInContext(`industryChartHtml({industries:[{name:'<script>',applications:1,companies:1,processed:1,share:100}],industry_coverage:{applications:1}})`,context);
 assert.doesNotMatch(escaped,/<script>/);
 '''
     result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
@@ -347,35 +347,29 @@ def test_industry_tab_loads_local_statistics_and_preserves_time_business_filters
     script = r'''
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const page=fs.readFileSync('src/card_audit/static/index.html','utf8');
-assert.match(page,/data-trend-mode="industry"/,'Industry is a trend tab');
-assert.doesNotMatch(page,/id="industryAnalysisChart"/,'No separate industry panel remains');
+for (const id of ['bizTabs','bizFilters','bizBody','generateStatsSummary']) assert.match(page,new RegExp('id="'+id+'"'),id);
+assert.doesNotMatch(page,/id="statsKpis"|id="businessMixChart"|data-trend-mode/,'The old stacked layout is gone');
 const context=vm.createContext({URLSearchParams});
 vm.runInContext(fs.readFileSync('src/card_audit/static/charts.js','utf8'),context);
 vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
 vm.runInContext(`
-var calls=0, elements={}, tabs=['time','region','industry'].map(mode=>({dataset:{trendMode:mode},
-  classList:{active:mode==='time',toggle(name,active){this.active=active}},
-  addEventListener(name,fn){this.click=fn}}));
-for (const id of ['statsBusinessType','statsDateFrom','statsDateTo','refreshStats','generateStatsSummary','trendFilters','trendSubtitle','businessTrendChart'])
-  elements['#'+id]={value:'',hidden:false,innerHTML:'',addEventListener(){}};
-document={querySelector:s=>elements[s],querySelectorAll:s=>s==='[data-trend-mode]'?tabs:[]};
-api=()=>{calls++;return new Promise(()=>{})};
-bindChartsEvents();tabs[2].click();
+var calls=[], elements={};
+for (const id of ['#bizTabs','#bizFilters','#bizBody','#generateStatsSummary','#riskDrawer'])
+  elements[id]={innerHTML:'',hidden:false,addEventListener(){}};
+document={querySelector:s=>elements[s],querySelectorAll:()=>[]};
+api=async url=>{calls.push(url);return {overview:[],trend:[],regions:[],industries:[],industry_coverage:{applications:0},other_provinces:{applications:0},
+  unresolved_region:{applications:0},totals:{applications:0,processed:0},filters:{date_from:'2025-12-08',date_to:'2026-12-08',business_type:null}}};
 `,context);
-assert.equal(vm.runInContext('calls',context),1,'Industry reads the local analytics API');
-assert.equal(vm.runInContext("elements['#trendFilters'].hidden",context),false);
-assert.equal(vm.runInContext('tabs[2].classList.active',context),true);
-for (const id of ['statsKpis','businessMixChart','statsReviewCoverage','downloadStatsPdf'])
-  vm.runInContext(`elements['#${id}']={innerHTML:'',classList:{add(){}}}`,context);
-vm.runInContext(`api=async()=>({overview:[],composition:[],trend:[],industries:[],industry_coverage:{applications:0},totals:{applications:0,success:0},
-  review_coverage:{audited:0,applications:0,unaudited:0,unverified:0},filters:{date_from:'',date_to:''}})`,context);
 (async()=>{
 await vm.runInContext('renderBusinessStats()',context);
-assert.match(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/暂无/,'Refreshing analytics preserves the selected industry view');
-assert.doesNotMatch(vm.runInContext("elements['#businessTrendChart'].innerHTML",context),/模拟/);
-vm.runInContext('tabs[0].click()',context);
-assert.equal(vm.runInContext("elements['#trendFilters'].hidden",context),false);
-assert.equal(vm.runInContext('tabs[0].classList.active',context),true);
+assert.equal(vm.runInContext('calls.length',context),1,'The page reads the local analytics API');
+assert.equal(vm.runInContext("elements['#bizFilters'].hidden",context),true,'Overview has no filter bar');
+vm.runInContext("bizState.tab='industry';bizDraw()",context);
+assert.equal(vm.runInContext("elements['#bizFilters'].hidden",context),false,'Industry keeps the business and date filters');
+assert.match(vm.runInContext("elements['#bizFilters'].innerHTML",context),/data-biz-type="NEW"[\s\S]*data-biz-range="365"[\s\S]*value="2025-12-08"/);
+assert.match(vm.runInContext("elements['#bizBody'].innerHTML",context),/暂无/,'Industry view renders from the same response');
+vm.runInContext("bizState.type='NEW';bizState.from='2026-11-01';bizState.to='2026-12-08'",context);
+assert.match(vm.runInContext('statsFilters().toString()',context),/business_type=NEW&date_from=2026-11-01&date_to=2026-12-08/);
 })().catch(error=>{console.error(error);process.exitCode=1});
 '''
     result=subprocess.run([shutil.which('node'),'-e',script],cwd=ROOT,
@@ -572,6 +566,145 @@ const filtered=vm.runInContext(`riskTableHtml({all_count:3,items:[]},${meta})`,c
 assert.ok(filtered.includes('没有符合条件的记录')&&!filtered.includes('data-risk-action'),'A filter with no hits is not an empty list');
 assert.ok(vm.runInContext("riskTableHtml({all_count:1,items:[]},riskTabMeta.REGION)",context).includes('没有符合条件'));
 assert.ok(vm.runInContext("riskTableHtml({all_count:1,items:[{id:'x',subject:'a',enabled:true}]},riskTabMeta.REGION)",context).includes('地区编码（可选）'));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_business_trend_uses_processed_and_colours_each_business_when_all_are_shown():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/charts.js','utf8'),context);
+const by=(n,r,c,h)=>({NEW:{applications:n,processed:n-1},REPLACE:{applications:r,processed:r},CANCEL:{applications:c,processed:0},CHANGE:{applications:h,processed:h}});
+context.all={filters:{business_type:null},totals:{applications:14,processed:9},
+  trend:[{month:'2026-09',applications:10,processed:6,by_business:by(5,2,2,1)},{month:'2026-10',applications:4,processed:3,by_business:by(2,1,0,1)}]};
+const html=vm.runInContext('renderTimeChart(all)',context);
+assert.ok(!html.includes('成功办理'),'No make-card "success" wording remains');
+assert.ok(/已处理<\/small><b>9/.test(html)&&/申请量<\/small><b>14/.test(html),'Summary totals use 已处理');
+assert.ok(html.includes('2026-09<span>10 张')||html.includes('申请最多的月份'),'Peak month is shown');
+for(const colour of ['#175cd3','#0b9488','#d98b23','#8b62c7']) assert.ok(html.includes(colour),'Business colour '+colour);
+for(const name of ['新办','补办','注销','变更']) assert.ok(html.includes(name+'</span>'),'Legend lists '+name);
+assert.ok(html.includes('新办 5、补办 2、注销 2、变更 1')&&html.includes('已处理 6 张'),'Tooltip breaks the month down by business');
+assert.equal((html.match(/opacity="0.5"/g)||[]).length,6,'Light (已处理) segments: zero-height ones are not drawn');
+assert.equal((html.match(/opacity="1"/g)||[]).length,7,'Solid (申请量) segments');
+context.single={...JSON.parse(JSON.stringify(context.all)),filters:{business_type:'CANCEL'}};
+const one=vm.runInContext('renderTimeChart(single)',context);
+assert.ok(one.includes('#d98b23')&&!one.includes('#0b9488')&&!one.includes('<span class="sepv">'),'A single business uses only its own colour and no business legend');
+context.empty={filters:{business_type:null},totals:{applications:0,processed:0},trend:[{month:'2026-09',applications:0,processed:0,by_business:by(0,0,0,0)}]};
+assert.ok(vm.runInContext('renderTimeChart(empty)',context).includes('暂无业务申请'));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_overview_shows_today_applications_not_daily_average():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/charts.js','utf8'),context);
+const row=(k,l,a,t)=>({business_type:k,label:l,applications:a,completed:a-1,completion_rate:50,high_risk:0,today_applications:t});
+context.data={overview:[row('NEW','新办',10,3),row('REPLACE','补办',5,0),row('CANCEL','注销',4,1),row('CHANGE','变更',2,0)]};
+const html=vm.runInContext('bizOverviewHtml(data)',context);
+assert.ok(html.includes('今日申请')&&!html.includes('平均每日申请')&&!html.includes('日均'));
+assert.ok(!html.includes('成功办理'));
+const card=html.match(/<h4>今日申请<\/h4>[\s\S]*?<\/article>/)[0];
+assert.ok(/4<small>张/.test(card),'Today total is the sum of the four businesses');
+assert.deepEqual([...card.matchAll(/<\/i>(\S+) <b>(\d+)<\/b>/g)].map(m=>m[1]+m[2]),['新办3','补办0','注销1','变更0']);
+assert.ok(html.includes('<h4>已处理</h4>')&&html.includes('分业务明细'),'The 已处理 card and the per-business table are present');
+assert.ok(!/高风险|审核覆盖/.test(html.replace(/风险分析/g,'').replace(/（高风险、审核覆盖、快闪型、三异）/,'')),'Risk figures moved to 风险分析');
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_a_conclusion_that_is_no_longer_carried_is_labelled_not_hidden():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const hit={rule_id:'N-A03',rule_name:'经办人·一人多企',status:'HIT',risk_level:'HIGH',summary:'s',evidence:[]};
+const base={business_type:'NEW',risk_level:'HIGH',summary:{risk_summary:'命中1项',generated_by:'rules'},stage_results:[{stage:'AGENT',stage_name:'经办人审核',applicable:true,rule_results:[hit],operator_results:[]}]};
+context.stale={...base,human_review:{active:false,stale:true,previous_decision:'低风险',message:'规则更新后命中情况与人工复核时不同，原人工结论（低风险）不再沿用，请重新认定。'}};
+const html=vm.runInContext('singleResultHtml(stale,[],null)',context);
+assert.ok(html.includes('待重新认定')&&html.includes('原人工结论（低风险）不再沿用'),'The reviewer is told why the old conclusion is not shown');
+assert.ok(html.includes('concl-HIGH'),'The card shows the machine result, not the old human one');
+assert.ok(!html.includes('已人工复核'));
+assert.ok(vm.runInContext("historyItemHtml({audit_id:'a',application_no:'N',business_type:'NEW',audit_count:1,created_at:'2026-12-01T00:00:00',risk_level:'HIGH',human_review:{stale:true}},'SINGLE','')",context).includes('待重新认定'));
+assert.deepEqual({...vm.runInContext("batchResultStatus({risk_level:'HIGH',human_review:{stale:true}})",context)},{cls:'warn',text:'待重新认定'});
+assert.equal(vm.runInContext("batchResultStatus({risk_level:'LOW',verification_status:'COMPLETE',human_review:{active:true}})",context).text,'已人工复核');
+assert.ok(vm.runInContext("reviewStateNotice({redetermine:true,message:'请重新认定'})",context).includes('待重新认定'));
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_batch_card_shows_the_pause_reason_and_a_continue_button_only_when_something_is_left():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const page=fs.readFileSync('src/card_audit/static/index.html','utf8');
+for (const id of ['batchEnterpriseCheck','batchEnterpriseCost','batchConfirmCount','batchConfirmChips','batchCostCalls','batchCostApps','batchCostPer','batchEnterpriseOff']) assert.ok(page.includes('id="'+id+'"'),id);
+const context=vm.createContext({URLSearchParams});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const els={};const el=id=>els[id]||(els[id]={innerHTML:'',classList:{toggle(){}},setAttribute(){},textContent:''});
+context.document={querySelector:s=>el(s),querySelectorAll:()=>[]};
+context.$=s=>el(s);context.$$=()=>[];
+const job=(o)=>({job_id:'J'+Math.random(),business_type:'NEW',total:10,completed:4,failed:0,high_risk:0,status:'PAUSED_ACCOUNT',created_at:'2026-12-11T01:00:00',
+  filters:{},errors:[],pending_nos:['a','b','c'],unverified_nos:['d'],pause_reason:'quota',pause_message:'',...o});
+const render=(jobs)=>{context.state={jobs};vm.runInContext('state.jobs='+JSON.stringify(jobs)+';renderBatchJobs()',context);return els['#batchJobs'].innerHTML;};
+let html=render([job({})]);
+assert.ok(html.includes('已暂停')&&html.includes('<b>企查查余额或调用次数不足</b>'),'paused, with the reason in words');
+assert.ok(html.includes('data-resume-job')&&html.includes('继续审核剩余 4 张'),'continue button with the number left (3 not started + 1 unverified)');
+assert.ok(html.includes('已审核完成的申请单不会重复调用'));
+html=render([job({status:'COMPLETED',pending_nos:[],unverified_nos:[],pause_reason:''})]);
+assert.ok(!html.includes('data-resume-job'),'a finished job has nothing to continue');
+html=render([job({status:'INTERRUPTED',pause_reason:'',unverified_nos:[]})]);
+assert.ok(html.includes('data-resume-job')&&html.includes('服务重启时任务中断')&&html.includes('剩余 3 张未审核'),'an interrupted job can continue too');
+html=render([job({status:'INTERRUPTED',pending_nos:[],unverified_nos:[],pause_reason:''})]);
+assert.ok(!html.includes('data-resume-job'),'interrupted with nothing left: nothing to continue');
+html=render([job({pause_reason:'permission'})]);assert.ok(html.includes('密钥无效'));
+html=render([job({pause_reason:'<img src=x>',pause_message:'<script>'})]);assert.ok(!html.includes('<img src=x>')&&!html.includes('<script>'),'unknown reasons are escaped');
+'''
+    result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node is needed for frontend rendering checks')
+def test_batch_confirm_dialog_shows_scope_and_cost_and_hides_cost_without_the_enterprise_check():
+    script = r'''
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({URLSearchParams});
+vm.runInContext(fs.readFileSync('src/card_audit/static/management.js','utf8'),context);
+vm.runInContext(fs.readFileSync('src/card_audit/static/app.js','utf8').replace(/\ninit\(\);\s*$/, '\n'),context);
+const els={};
+const el=id=>els[id]||(els[id]={innerHTML:'',textContent:'',hidden:false,checked:true,disabled:false,classList:{on:null,toggle(n,v){this[n]=v}}});
+context.document={querySelector:s=>el(s),querySelectorAll:()=>[]};
+vm.runInContext(`batchFilterTotal=5461;pendingBatch={business_type:'NEW',application_status:'',date_from:'2026-09-01',date_to:null,query:''}`,context);
+vm.runInContext('batchConfirmSummary()',context);
+assert.equal(els['#batchCostCalls'].innerHTML,'21,844<i>次</i>','5,461 x 4 calls');
+assert.equal(els['#batchCostApps'].innerHTML,'5,461<i>张</i>');
+assert.equal(els['#batchEnterpriseCost'].hidden,false);assert.equal(els['#batchEnterpriseTip'].hidden,false);assert.equal(els['#batchEnterpriseOff'].hidden,true);
+assert.ok(els['#batchEnterpriseHint'].textContent.includes('每张申请单约 4 次调用'));
+els['#batchEnterpriseCheck'].checked=false;
+vm.runInContext('batchConfirmSummary()',context);
+assert.equal(els['#batchEnterpriseCost'].hidden,true,'no cost block when nothing is called');
+assert.equal(els['#batchEnterpriseOff'].hidden,false,'says that the enterprise rules will show as pending');
+assert.equal(els['#batchEnterpriseOption'].classList.on,false);
+vm.runInContext(`pendingBatch={business_type:'REPLACE'}`,context);els['#batchEnterpriseCheck'].checked=true;
+vm.runInContext('batchConfirmSummary()',context);
+assert.equal(els['#batchEnterpriseCheck'].checked,false,'the enterprise check never applies outside 新办');
+assert.equal(els['#batchEnterpriseCheck'].disabled,true);assert.equal(els['#batchEnterpriseOff'].hidden,true);
+assert.ok(els['#batchEnterpriseHint'].textContent.includes('只适用于新办'));
 '''
     result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
     assert result.returncode == 0, result.stderr

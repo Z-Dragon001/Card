@@ -316,6 +316,18 @@ class BatchJob(BaseModel):
     filters: dict[str, Any] = Field(default_factory=dict)
     application_nos: list[str] = Field(default_factory=list)
     policy_snapshot: dict[str, Any] = Field(default_factory=dict)
+    # Resumable bulk runs. Old stored jobs lack these fields and load with the defaults (nothing to resume).
+    include_enterprise_check: bool = False
+    include_llm_summary: bool = False
+    pending_nos: list[str] = Field(default_factory=list)       # not started yet
+    unverified_nos: list[str] = Field(default_factory=list)    # audited, but Qichacha could not answer (account problem): redo on resume
+    pause_reason: str = ""                                      # quota / not_purchased / permission / rate_limited / not_configured
+    pause_message: str = ""
+    resume_count: int = 0
+
+    @property
+    def resumable(self) -> bool:
+        return self.status in {'PAUSED_ACCOUNT', 'INTERRUPTED'} and bool(self.pending_nos or self.unverified_nos)
 
 
 class HumanDecisionRequest(BaseModel):

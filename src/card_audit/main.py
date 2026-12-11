@@ -29,6 +29,9 @@ from card_audit.integrations.api import router as integrations_router
 from card_audit.operations import OperationState, MaintenanceMiddleware, release_version, router as operations_router
 from card_audit.auth import AuthService, AuthStore, SESSION_COOKIE, request_session_token
 from card_audit.auth_api import router as auth_router
+from card_audit.risk_analytics.api import router as risk_analytics_router
+from card_audit.risk_analytics.enrichment import EnrichmentManager
+from card_audit.risk_analytics.service import RiskAnalyticsService
 
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -69,6 +72,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for job in store.list_batches(100000):
         if job.status in {'RUNNING','PENDING'}:
             job.status = 'INTERRUPTED'
+            if not job.pending_nos and not job.unverified_nos:
+                # Jobs from before resumable batches (or interrupted before any save): what was never audited is what is left.
+                audited = {a.application_no for a in (store.get_audit(i) for i in job.audit_ids) if a}
+                job.pending_nos = [n for n in job.application_nos if n not in audited]
+                job.include_enterprise_check = bool(job.filters.get('include_enterprise_check', False))
+                job.include_llm_summary = bool(job.filters.get('include_llm_summary', False))
             store.save_batch(job)
     enterprise_cache = EnterpriseCacheStore(
         settings.enterprise_cache_db_path, settings.enterprise_cache_ttl_days
@@ -99,6 +108,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.audit_service = audit_service
     app.state.integrations = integrations
     audit_service.integration_service = integrations
+
+    def current_qcc_client():
+        providers = audit_service._providers()
+        enterprise = providers.enterprise if providers else audit_service.enterprise_risk_service
+        return getattr(enterprise, 'client', None)
+
+    app.state.risk_analytics = RiskAnalyticsService(store, data_source, enterprise_profiles)
+    app.state.enrichment = EnrichmentManager(app.state.risk_analytics, current_qcc_client)
+    app.state.enrichment.interrupt_unfinished()
     app.state.sync_manager = SyncManager(settings.spider_db_path,settings.crawler_dir) if settings.data_source_type=='spider' else None
     app.include_router(auth_router)
     app.include_router(router)
@@ -106,6 +124,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sync_router)
     app.include_router(enterprise_router)
     app.include_router(integrations_router)
+    app.include_router(risk_analytics_router)
     app.include_router(operations_router)
     app.add_middleware(MaintenanceMiddleware, state=operations)
 

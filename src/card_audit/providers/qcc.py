@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -20,6 +21,35 @@ ENDPOINTS = {
     '741': ('/ZhixingCheck/GetList', 'searchKey'),
 }
 PAGED = {'740', '741'}
+
+# Account-level failures repeat for every company, so a bulk job must stop instead of paying for hundreds of doomed calls.
+# 214 ("您还未购买过该接口") is the only code seen in real call logs; the other causes are recognised by what the provider says.
+ACCOUNT_ISSUES = {
+    'not_configured': '企查查 Key 或 SecretKey 未配置',
+    'quota': '企查查余额或调用次数不足',
+    'not_purchased': '企查查接口未购买或套餐已失效',
+    'permission': '企查查密钥无效、被禁用或没有访问权限',
+    'rate_limited': '企查查请求过于频繁，被限流',
+}
+_ISSUE_PATTERNS = (
+    ('rate_limited', re.compile(r'频繁|限流|QPS|并发.{0,4}(超|限)|too many', re.I)),
+    ('permission', re.compile(r'权限|未授权|无权|白名单|禁用|无效的?\s*key|key.{0,4}(无效|错误|不存在)|secret|签名|token', re.I)),
+    ('quota', re.compile(r'余额|欠费|(次数|额度|点数|条数|数量).{0,4}(不足|已用|用完|用尽|耗尽|超)|用完|用尽|耗尽|充值|quota|balance', re.I)),
+    ('not_purchased', re.compile(r'未购买|请先购买|套餐|已过期|到期|失效')),
+)
+_ISSUE_HTTP = {401: 'permission', 402: 'quota', 403: 'permission', 429: 'rate_limited'}
+
+
+def classify_account_issue(status: str | None, message: str, http_status: int | None = None) -> str | None:
+    """Which account-level problem a failed response points to, or None for an ordinary per-company failure."""
+    if http_status in _ISSUE_HTTP:
+        return _ISSUE_HTTP[http_status]
+    if status in (None, '', '200', '201'):
+        return None
+    for issue, pattern in _ISSUE_PATTERNS:
+        if pattern.search(message or ''):
+            return issue
+    return None
 
 
 class QccQuery(BaseModel):
@@ -54,6 +84,7 @@ class QccResponse(BaseModel):
     has_more: bool | None = None
     from_cache: bool = False
     error: str | None = None
+    account_issue: str | None = None
     payload: Any = None
 
 
@@ -83,6 +114,7 @@ class QccClient:
                              queried_at=datetime.now(UTC).isoformat())
         if not self._api_key or not self._secret_key:
             result.error = 'not_configured'
+            result.account_issue = 'not_configured'
             result.message = '企查查 Key 或 SecretKey 未配置'
             return result
 
@@ -123,6 +155,8 @@ class QccClient:
             result.error = type(exc).__name__
             result.message = f'企查查请求失败：{type(exc).__name__}，核查未完成'
 
+        if not result.success and result.account_issue is None:
+            result.account_issue = classify_account_issue(result.status, result.message, result.http_status)
         if self.cache:
             self.cache.log_call(query.search_key, cache_code, result.success,
                                 f'{result.status or result.error}: {result.message}')

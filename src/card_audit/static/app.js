@@ -99,7 +99,7 @@ function setView(view) {
   if (view === "batch") { loadBatchApplications(); loadBatchWorkspace(); }
   if (view === "rules") loadRules();
   if (view === "riskList") renderRiskList();
-  if (view === "businessStats") renderBusinessStats();
+  if (view === "businessStats") { if (riskState.part === "risk") enterRiskTab(); else renderBusinessStats(); }
   if (view === "settings") window.IntegrationSettings ? window.IntegrationSettings.open() : loadDataSync();
 }
 
@@ -608,7 +608,7 @@ async function runAssistantAudit(event) {
 }
 
 function bindEvents() {
-  enableAssistantDragging();bindManagementEvents();bindChartsEvents();
+  enableAssistantDragging();bindManagementEvents();bindChartsEvents();bindRiskEvents();
   $$(".nav-item").forEach(item => item.addEventListener("click",() => setView(item.dataset.view)));
   $("#singleAuditForm").addEventListener("submit",runAuditByApplicationNo);
   $("#rerunAudit").addEventListener("click",rerunCurrentAudit);

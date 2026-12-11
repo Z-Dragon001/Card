@@ -63,6 +63,78 @@ def flag_current_facts(audit, record, policy):
     return audit
 
 
+DECISION_LABELS={'无异常':'无明显风险'}
+_LEGACY_SIGNATURES={}   # event_id -> signature; review events are append-only, so this never goes stale
+
+
+def hit_signature(audit):
+    """What the rules found, ignoring thresholds and counts: sorted ``rule:stage:level`` for every HIT finding.
+
+    A human conclusion made under an older rule set keeps applying to a newer audit only while this is unchanged."""
+    found=set()
+    for rule in audit.rule_results:
+        for child in (rule.stage_findings or [rule]):
+            if child.status==RuleStatus.HIT:
+                stage=getattr(child,'stage',None)
+                found.add(f"{rule.rule_id}:{stage.value if stage else ''}:{child.risk_level.value}")
+    return sorted(found)
+
+
+def _event_signature(event,manual,load_basis):
+    signature=manual.get('hit_signature')
+    if signature is not None:return list(signature)
+    key=event['event_id']
+    if key not in _LEGACY_SIGNATURES:
+        basis=load_basis(manual.get('basis_audit_id') or event['audit_id']) if load_basis else None
+        _LEGACY_SIGNATURES[key]=hit_signature(basis) if basis is not None else None
+    return _LEGACY_SIGNATURES[key]
+
+
+def event_mode(event,audit,load_basis=None):
+    """How a human-review event relates to an audit.
+
+    EXACT   the event was made under this audit's rule set (always applies; keeps historical audits frozen)
+    CARRIED the rules changed, but they still hit exactly what the reviewer saw -> the conclusion still applies
+    STALE   the rules changed and the hits differ -> the conclusion is NOT applied; the application must be re-determined
+    ''      nothing to apply (for example the latest event is a revocation made under another rule set)"""
+    manual=json.loads(event['decision_json'])
+    if manual.get('policy_version')==audit.rule_set_version:return 'EXACT'
+    if event['state']!='ACTIVE':return ''
+    signature=_event_signature(event,manual,load_basis)
+    return 'CARRIED' if signature is not None and signature==hit_signature(audit) else 'STALE'
+
+
+def select_event(events,audit,load_basis=None):
+    """events: this application's review events, newest first. Returns (event, mode)."""
+    for event in events:
+        if json.loads(event['decision_json']).get('policy_version')==audit.rule_set_version:return event,'EXACT'
+    if events:
+        mode=event_mode(events[0],audit,load_basis)
+        if mode:return events[0],mode
+    return None,''
+
+
+def apply_event(result,event,mode):
+    """Attach the application-level human conclusion to an already projected audit copy."""
+    manual=json.loads(event['decision_json']);active=event['state']=='ACTIVE'
+    if mode=='STALE':
+        label=DECISION_LABELS.get(manual.get('decision'),manual.get('decision'))
+        result.human_review=manual|{'active':False,'stale':True,'new_facts':False,'carried':False,'event_id':event['event_id'],
+            'previous_decision':manual.get('decision'),'previous_risk_level':event['risk_level'],
+            'message':f'规则更新后命中情况与人工复核时不同，原人工结论（{label}）不再沿用，请重新认定。'}
+        return result
+    new_facts=active and (manual.get('material_fingerprint') != material_fingerprint(result.application_snapshot)
+        or bool(set(blacklist_keys(result))-set(manual.get('blacklist_keys',[])))
+        or bool(set(enterprise_risk_keys(result))-set(manual.get('enterprise_risk_keys',[]))))
+    result.human_review=manual|{'active':active,'stale':False,'carried':active and mode=='CARRIED','event_id':event['event_id'],
+        'new_facts':new_facts,'message':'出现新事实，保留人工结论，等待重新认定' if new_facts else ''}
+    if active:
+        result.risk_level=RiskLevel(event['risk_level'])
+        result.summary.risk_summary=f"已人工复核：{manual['decision']}。"+(manual.get('comment') or '')
+        result.summary.proposed_level=result.risk_level
+    return result
+
+
 def dimensions(audit):
     pending=set(); hits={}; findings=[]
     for rule in audit.rule_results:
@@ -131,21 +203,10 @@ def save_dimensions(connection,audit):
             audit.audit_id,i,f['rule_id'],f['stage'],f['subject_ref'],f['status'],f['risk_level'],int(f['blacklist']),json.dumps(f['evidence'],ensure_ascii=False)))
 
 
-def project(audit,event=None):
+def project(audit,event=None,mode='EXACT'):
     result=audit.model_copy(deep=True); data=dimensions(audit)
     result.computed_risk_level=audit.risk_level
     result.risk_level=data['query_bucket']
     result.verification_status=data['verification_status'];result.risk_counts=data['risk_counts']|{'pending':data['pending_count']}
-    if event:
-        manual=json.loads(event['decision_json'])
-        active=event['state']=='ACTIVE'
-        new_facts=active and (manual.get('material_fingerprint') != material_fingerprint(audit.application_snapshot)
-            or bool(set(blacklist_keys(audit))-set(manual.get('blacklist_keys',[])))
-            or bool(set(enterprise_risk_keys(audit))-set(manual.get('enterprise_risk_keys',[]))))
-        result.human_review=manual|{'active':active,'event_id':event['event_id'],'new_facts':new_facts,
-            'message':'出现新事实，保留人工结论，等待重新认定' if new_facts else ''}
-        if active:
-            result.risk_level=RiskLevel(event['risk_level'])
-            result.summary.risk_summary=f"已人工复核：{manual['decision']}。"+(manual.get('comment') or '')
-            result.summary.proposed_level=result.risk_level
+    if event:apply_event(result,event,mode)
     return result

@@ -138,7 +138,7 @@ def search_audit_history(
     latest_only: bool = True,
     business_type: BusinessType | None = None,
     origin: Literal['SINGLE','BATCH'] = 'SINGLE',
-    manual_status: Literal['','ACTIVE','UNREVIEWED','NEW_FACTS','REVOKED'] = '',
+    manual_status: Literal['','ACTIVE','UNREVIEWED','NEW_FACTS','REVOKED','REDETERMINE'] = '',
     risk_preset: Literal['','MID_PLUS'] = '',
 ):
     _, _, store = _services(request)
@@ -239,6 +239,22 @@ def create_batch(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     background_tasks.add_task(audit_service.run_batch, job.job_id, payload)
+    return job
+
+
+@router.post("/audit-jobs/{job_id}/resume", status_code=202)
+def resume_batch_job(job_id: str, background_tasks: BackgroundTasks, request: Request):
+    """Continue a paused (out of balance / key problem) or interrupted bulk job: only the applications that are left."""
+    _, audit_service, _ = _services(request)
+    try:
+        job = audit_service.resume_batch(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="批量任务不存在") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    background_tasks.add_task(audit_service.run_batch, job.job_id, None)
     return job
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 from card_audit.models import AuditResult, BatchJob, BusinessType, HumanDecision
 from card_audit.review_state import application_fingerprint
 from card_audit import review_outcomes as outcomes
+from card_audit.risk_analytics import schema as risk_schema, three_anomaly
 
 
 class AuditStore:
@@ -129,6 +130,8 @@ class AuditStore:
             ''')
 
             outcomes.initialize(connection,self._result)
+            risk_schema.ensure_schema(connection)
+            three_anomaly.backfill(connection,self._result)
 
     @staticmethod
     def _migrate_history(connection):
@@ -218,21 +221,27 @@ class AuditStore:
             )
 
             outcomes.save_dimensions(connection,result)
+            three_anomaly.save_fact(connection,result)
 
     @staticmethod
     def _project(connection,result,event=None,outcome=None):
         if outcome is None:
             outcome=connection.execute('SELECT * FROM audit_outcomes WHERE audit_id=?',(result.audit_id,)).fetchone()
+
+        def load_basis(audit_id):
+            row=connection.execute('SELECT * FROM audit_results WHERE audit_id=?',(audit_id,)).fetchone()
+            return AuditStore._result(row) if row else None
+
         if event is None:
             events=connection.execute("""SELECT * FROM application_review_events
                 WHERE business_type=? AND application_no=? ORDER BY created_at DESC, rowid DESC""",
                 (result.business_type.value,result.application_no)).fetchall()
-            event=next((row for row in events
-                if json.loads(row['decision_json']).get('policy_version') == result.rule_set_version),None)
-        if event and json.loads(event['decision_json']).get('policy_version') != result.rule_set_version:
-            event=None
+            event,mode=outcomes.select_event(events,result,load_basis)
+        else:
+            mode=outcomes.event_mode(event,result,load_basis)
+            if not mode:event=None
         if outcome is None:
-            return outcomes.project(result,event)
+            return outcomes.project(result,event,mode)
         projected=result.model_copy(deep=True)
         from card_audit.models import RiskLevel
         projected.computed_risk_level=RiskLevel(outcome['computed_risk_level'])
@@ -240,19 +249,7 @@ class AuditStore:
         projected.verification_status=outcome['verification_status']
         projected.risk_counts={'HIGH':outcome['high_count'],'MEDIUM_HIGH':outcome['medium_count'],
             'LOW':outcome['low_count'],'pending':outcome['pending_count']}
-        if event:
-            manual=json.loads(event['decision_json'])
-            active=event['state']=='ACTIVE'
-            from card_audit.review_outcomes import blacklist_keys,enterprise_risk_keys,material_fingerprint
-            new_facts=active and (manual.get('material_fingerprint') != material_fingerprint(projected.application_snapshot)
-                or bool(set(blacklist_keys(projected))-set(manual.get('blacklist_keys',[])))
-                or bool(set(enterprise_risk_keys(projected))-set(manual.get('enterprise_risk_keys',[]))))
-            projected.human_review=manual|{'active':active,'event_id':event['event_id'],'new_facts':new_facts,
-                'message':'出现新事实，保留人工结论，等待重新认定' if new_facts else ''}
-            if active:
-                projected.risk_level=RiskLevel(event['risk_level'])
-                projected.summary.risk_summary=f"已人工复核：{manual['decision']}。"+(manual.get('comment') or '')
-                projected.summary.proposed_level=projected.risk_level
+        if event:outcomes.apply_event(projected,event,mode)
         return projected
 
     def save_policy(self,policy):
@@ -279,11 +276,14 @@ class AuditStore:
                 e.event_id AS review_event_id,e.state AS review_state,e.risk_level AS review_risk_level,
                 e.decision_json AS review_decision_json,e.created_at AS review_created_at
                 FROM application_current_audits a JOIN audit_outcomes o ON o.audit_id=a.audit_id
-                LEFT JOIN application_review_events e ON e.event_id=(SELECT e2.event_id
-                    FROM application_review_events e2 WHERE e2.business_type=a.business_type
-                    AND e2.application_no=a.application_no
-                    AND json_extract(e2.decision_json,'$.policy_version')=json_extract(a.result_json,'$.rule_set_version')
-                    ORDER BY e2.created_at DESC,e2.rowid DESC LIMIT 1)''').fetchall()
+                LEFT JOIN application_review_events e ON e.event_id=COALESCE(
+                    (SELECT e2.event_id FROM application_review_events e2 WHERE e2.business_type=a.business_type
+                        AND e2.application_no=a.application_no
+                        AND json_extract(e2.decision_json,'$.policy_version')=json_extract(a.result_json,'$.rule_set_version')
+                        ORDER BY e2.created_at DESC,e2.rowid DESC LIMIT 1),
+                    (SELECT e3.event_id FROM application_review_events e3 WHERE e3.business_type=a.business_type
+                        AND e3.application_no=a.application_no
+                        ORDER BY e3.created_at DESC,e3.rowid DESC LIMIT 1))''').fetchall()
             results=[]
             for row in rows:
                 result=self._result(row)
@@ -356,8 +356,9 @@ class AuditStore:
                 if conclusion_source=='RULE' and human.get('active'):continue
                 if manual_status=='ACTIVE' and not human.get('active'):continue
                 if manual_status=='UNREVIEWED' and human.get('active'):continue
-                if manual_status=='REVOKED' and (not human or human.get('active')):continue
+                if manual_status=='REVOKED' and (not human or human.get('active') or human.get('stale')):continue
                 if manual_status=='NEW_FACTS' and not human.get('new_facts'):continue
+                if manual_status=='REDETERMINE' and not (human.get('stale') or (human.get('active') and human.get('new_facts'))):continue
                 if verification_status and (data['verification_status'] not in {'PENDING','HISTORY_UNKNOWN'} if verification_status=='PENDING' else data['verification_status']!=verification_status):continue
                 if freshness=='STALE' and not review_state.get('needs_reaudit'):continue
                 if freshness=='UNVERIFIED' and review_state.get('status') not in {'UNVERIFIED','APPLICATION_MISSING'}:continue
@@ -494,7 +495,8 @@ class AuditStore:
             body={'decision':decision,'comment':comment,'reviewer':reviewer,'created_at':created_at.isoformat(),
                 'basis_audit_id':audit_id,'material_fingerprint':outcomes.material_fingerprint(audit.application_snapshot),
                 'policy_version':audit.rule_set_version,'blacklist_keys':outcomes.blacklist_keys(audit),
-                'enterprise_risk_keys':outcomes.enterprise_risk_keys(audit)}
+                'enterprise_risk_keys':outcomes.enterprise_risk_keys(audit),
+                'hit_signature':outcomes.hit_signature(audit)}
             connection.execute('INSERT INTO application_review_events VALUES(?,?,?,?,?,?,?,?)',(
                 event_id,audit.business_type.value,audit.application_no,audit_id,created_at.isoformat(),
                 'ACTIVE' if decision in levels else 'REVOKED',levels.get(decision),json.dumps(body,ensure_ascii=False)))

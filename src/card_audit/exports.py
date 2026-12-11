@@ -117,9 +117,9 @@ def report_pdf(report):
     story.append(Paragraph(escape(f"趋势范围：{f['date_from']} 至 {f['date_to']}；概览为全量数据。"),small))
     for paragraph in report['report'].splitlines():
         if paragraph.strip():story.append(Paragraph(escape(paragraph),body))
-    table=[['业务','申请量','已处理','完成率','高风险','日均申请']]
+    table=[['业务','申请量','已处理','完成率','高风险','今日申请']]
     for o in report['statistics']['overview']:
-        table.append([o['label'],str(o['applications']),str(o['completed']),f"{o['completion_rate']:.1f}%",str(o['high_risk']),str(o['daily_average'])])
+        table.append([o['label'],str(o['applications']),str(o['completed']),f"{o['completion_rate']:.1f}%",str(o['high_risk']),str(o['today_applications'])])
     table=[[Paragraph(escape(v),small) for v in row] for row in table]
     grid=Table(table,colWidths=[65,75,75,75,75,90],repeatRows=1)
     grid.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e9f3ef')),

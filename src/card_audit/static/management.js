@@ -177,7 +177,9 @@ function conclusionHtml(result) {
   const chips = seen.size ? [...seen].map(([id,name]) => `<span class="concl-hit"><b>${escapeHtml(id)}</b>${escapeHtml(name)}</span>`).join('') : '<span class="concl-none">未命中风险规则</span>';
   const opinion = manual?.active
     ? `<p class="concl-opinion"><span class="manual-opinion-status">已人工复核</span> · ${escapeHtml(manual.decision === '无异常' ? '无明显风险' : manual.decision)} · ${escapeHtml(manual.reviewer)} · ${escapeHtml(formatDate(manual.created_at))}${manual.comment ? ` · ${escapeHtml(manual.comment)}` : ''}</p>`
-    : '';
+    : manual?.stale
+      ? `<p class="concl-opinion"><span class="manual-opinion-status stale">待重新认定</span> · ${escapeHtml(manual.message || '原人工结论不再沿用，请重新认定。')}</p>`
+      : '';
   return `<section class="concl concl-${level}"><div class="concl-level"><b>${escapeHtml(riskText(level))}</b><small>${manual?.active ? '人工结论' : '规则初判'}</small></div><div class="concl-main"><h3>命中规则</h3><div class="concl-hits">${chips}</div>${opinion || (seen.size ? `<p class="concl-opinion">共命中 ${seen.size} 项规则，请展开下方规则核对关联申请单。</p>` : '')}${manual?.active ? '' : aiSummaryHtml(result)}</div></section>`;
 }
 
@@ -198,7 +200,7 @@ function auditPendingHtml() {
 function historyItemHtml(item, origin, selectedId) {
   const source = origin === 'BATCH' ? '批量' : '单笔';
   const attribute = origin === 'BATCH' ? 'data-batch-audit' : 'data-audit-id';
-  return `<button type="button" class="application-item history-item ${selectedId === item.audit_id ? 'active' : ''}" ${attribute}="${escapeHtml(item.audit_id)}"><span class="history-item-top"><b class="item-no">${escapeHtml(item.application_no)} · ${businessTypeText(item.business_type)}</b>${riskIndicator(item.risk_level,true)}</span><strong>${escapeHtml(item.company_name || '企业名称未保存')}</strong><span><i class="history-origin">${source}审核</i> ${escapeHtml(item.application_status || '状态未提供')} · ${item.audit_count} 次</span><span>审核 ${escapeHtml(formatDate(item.created_at))}${item.human_review?.active ? '<i class="human-review-tag">已人工复核</i>' : ''}${item.human_review?.new_facts ? '<i class="history-stale">出现新事实</i>' : ''}</span></button>`;
+  return `<button type="button" class="application-item history-item ${selectedId === item.audit_id ? 'active' : ''}" ${attribute}="${escapeHtml(item.audit_id)}"><span class="history-item-top"><b class="item-no">${escapeHtml(item.application_no)} · ${businessTypeText(item.business_type)}</b>${riskIndicator(item.risk_level,true)}</span><strong>${escapeHtml(item.company_name || '企业名称未保存')}</strong><span><i class="history-origin">${source}审核</i> ${escapeHtml(item.application_status || '状态未提供')} · ${item.audit_count} 次</span><span>审核 ${escapeHtml(formatDate(item.created_at))}${item.human_review?.active ? '<i class="human-review-tag">已人工复核</i>' : ''}${item.human_review?.new_facts ? '<i class="history-stale">出现新事实</i>' : ''}${item.human_review?.stale ? '<i class="history-stale">待重新认定</i>' : ''}</span></button>`;
 }
 
 function historyPagerHtml(page,total,size,kind,unit='张') {
@@ -207,6 +209,7 @@ function historyPagerHtml(page,total,size,kind,unit='张') {
 }
 
 function reviewStateNotice(reviewState) {
+  if (reviewState?.redetermine) return `<div class="review-state-notice new-facts-notice"><strong>待重新认定</strong><span>${escapeHtml(reviewState.message)}</span></div>`;
   if (reviewState?.new_facts) return `<div class="review-state-notice new-facts-notice"><strong>出现新事实</strong><span>${escapeHtml(reviewState.message)}</span></div>`;
   return '';
 }
@@ -552,11 +555,35 @@ async function loadBatchApplications() {
   } catch (error) { batchFilterTotal = 0; $('#batchFilterSummary').textContent = error.message; }
 }
 
+const BATCH_CALLS_PER_COMPANY = 4;
+
+function batchConfirmSummary() {
+  const enterprise = $('#batchEnterpriseCheck');
+  const available = pendingBatch?.business_type === 'NEW';     // the enterprise rule only exists for 新办
+  enterprise.disabled = !available;
+  if (!available) enterprise.checked = false;
+  const on = enterprise.checked;
+  $('#batchEnterpriseOption').classList.toggle('on',on);
+  $('#batchEnterpriseOption').classList.toggle('disabled',!available);
+  $('#batchEnterpriseHint').textContent = available ? `登记状态、经营异常、失信、被执行，每张申请单约 ${BATCH_CALLS_PER_COMPANY} 次调用。` : '企业核验只适用于新办业务。';
+  $('#batchCostCalls').innerHTML = `${(batchFilterTotal * BATCH_CALLS_PER_COMPANY).toLocaleString()}<i>次</i>`;
+  $('#batchCostApps').innerHTML = `${batchFilterTotal.toLocaleString()}<i>张</i>`;
+  $('#batchCostPer').innerHTML = `${BATCH_CALLS_PER_COMPANY}<i>次</i>`;
+  $('#batchEnterpriseCost').hidden = !on;
+  $('#batchEnterpriseTip').hidden = !on;
+  $('#batchEnterpriseOff').hidden = on || !available;
+}
+
 async function startBatch() {
   await loadBatchApplications();
   if (!batchFilterTotal) return toast('当前筛选没有可审核申请单');
-  pendingBatch = {...batchFilters(),include_enterprise_check:false,include_llm_summary:$('#batchBusinessType').value === 'NEW'};
-  $('#batchConfirmText').textContent = `即将审核 ${businessTypeText(pendingBatch.business_type)}业务 ${batchFilterTotal} 张申请单，状态为${pendingBatch.application_status || '全部状态'}。是否开始？`;
+  pendingBatch = {...batchFilters(),include_enterprise_check:true,include_llm_summary:$('#batchBusinessType').value === 'NEW'};
+  $('#batchConfirmCount').textContent = batchFilterTotal.toLocaleString();
+  $('#batchConfirmChips').innerHTML = [`${businessTypeText(pendingBatch.business_type)}业务`,pendingBatch.application_status || '全部状态',
+    ...(pendingBatch.date_from || pendingBatch.date_to ? [`${pendingBatch.date_from || '不限'} 至 ${pendingBatch.date_to || '不限'}`] : []),
+    ...(pendingBatch.query ? [`关键词：${pendingBatch.query}`] : [])].map(t => `<span>${escapeHtml(t)}</span>`).join('');
+  $('#batchEnterpriseCheck').checked = true;
+  batchConfirmSummary();
   $('#batchConfirmDialog').showModal();
 }
 
@@ -564,6 +591,7 @@ async function confirmBatch() {
   if (!pendingBatch) return;
   const button = $('#confirmStartBatch');button.disabled = true;
   try {
+    pendingBatch.include_enterprise_check = $('#batchEnterpriseCheck').checked && !$('#batchEnterpriseCheck').disabled;
     const job = await api('/api/audits/batch',{method:'POST',body:JSON.stringify(pendingBatch)});
     $('#batchConfirmDialog').close();pendingBatch = null;
     toast(`批量任务已创建，共 ${job.total} 张`);batchHistoryPage = 1;
@@ -572,13 +600,26 @@ async function confirmBatch() {
   finally { button.disabled = false; }
 }
 
+const BATCH_PAUSE_REASONS = {quota:'企查查余额或调用次数不足',not_purchased:'企查查接口未购买或套餐已失效',permission:'企查查密钥无效或没有访问权限',rate_limited:'企查查请求过于频繁，被限流',not_configured:'企查查 Key 或 SecretKey 未配置'};
+
 async function pollJob(jobId) {
   try {
     const data = await api(`/api/audit-jobs/${jobId}?include_audits=false`);
     await loadBatchWorkspace();
     if (['PENDING','RUNNING'].includes(data.job.status)) setTimeout(() => pollJob(jobId),1800);
+    else if (data.job.status === 'PAUSED_ACCOUNT') { await loadHistory(); toast(`批量审核已暂停：${BATCH_PAUSE_REASONS[data.job.pause_reason] || '企查查账户异常'}。已完成 ${data.job.completed} 张，剩余 ${batchLeft(data.job)} 张，处理好后点「继续」。`); }
     else { await loadHistory(); toast(`历史批量审核${data.job.status === 'INTERRUPTED' ? '已中断' : '已结束'}：成功 ${data.job.completed-data.job.failed} 张，失败 ${data.job.failed} 张`); }
   } catch (error) { toast(error.message); }
+}
+
+function batchLeft(job) { return (job.pending_nos || []).length + (job.unverified_nos || []).length; }
+
+async function resumeBatch(jobId) {
+  try {
+    const job = await api(`/api/audit-jobs/${encodeURIComponent(jobId)}/resume`,{method:'POST'});
+    toast(`继续审核剩余 ${batchLeft(job)} 张`);
+    await loadJobs();pollJob(jobId);
+  } catch (error) { toast(error.message);await loadJobs(); }
 }
 
 async function showJob(jobId) {
@@ -603,7 +644,7 @@ async function loadJobs() {
 }
 
 function renderBatchJobs() {
-    const labels = {PENDING:'等待开始',RUNNING:'审核中',COMPLETED:'已完成',COMPLETED_WITH_ERRORS:'部分失败',INTERRUPTED:'已中断'};
+    const labels = {PENDING:'等待开始',RUNNING:'审核中',COMPLETED:'已完成',COMPLETED_WITH_ERRORS:'部分失败',INTERRUPTED:'已中断',PAUSED_ACCOUNT:'已暂停'};
     $('#batchAllJobs').classList.toggle('active',!batchHistoryJob);
     $('#batchAllJobs').setAttribute('aria-pressed',String(!batchHistoryJob));
     $('#batchJobs').innerHTML = state.jobs.length ? state.jobs.map(job => {
@@ -616,9 +657,15 @@ function renderBatchJobs() {
         ? `<div class="progress job-progress job-progress-${escapeHtml(job.status)}" role="progressbar" aria-label="批次审核进度" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><b style="width:${percent}%"></b></div>`
         : `<div class="progress job-progress job-progress-${escapeHtml(job.status)}" aria-hidden="true"><b style="width:${percent}%"></b></div>`;
       const failed = job.failed ? `<span class="job-failed">${job.failed} 失败</span>` : '';
-      return `<article class="job-card ${batchHistoryJob === job.job_id ? 'selected' : ''}"><button type="button" class="job-open" data-job-id="${escapeHtml(job.job_id)}" aria-pressed="${batchHistoryJob === job.job_id}"><div class="job-top"><strong>${businessTypeText(job.business_type)}业务 · ${job.total} 张</strong><span class="job-status job-status-${escapeHtml(job.status)}">${labels[job.status] || escapeHtml(job.status)}</span></div><time class="job-time">${escapeHtml(formatDate(job.created_at))}</time>${scope ? `<small class="job-scope">${escapeHtml(scope)}</small>` : ''}${progress}<div class="job-meta"><span class="job-done">${job.completed} / ${job.total} 已完成${failed}</span><span class="job-risk-count ${job.high_risk ? 'has-risk' : ''}" title="规则初判高风险">高风险 ${job.high_risk}</span></div></button>${job.errors.length ? `<details class="job-errors"><summary>失败原因（${job.errors.length}）</summary>${job.errors.map(e => `<p>${escapeHtml(e.application_no)}：${escapeHtml(e.error)}</p>`).join('')}</details>` : ''}</article>`;
+      const left = batchLeft(job);
+      const resumable = ['PAUSED_ACCOUNT','INTERRUPTED'].includes(job.status) && left > 0;
+      const pauseNote = job.status === 'PAUSED_ACCOUNT' ? `<p class="job-pause"><b>${escapeHtml(BATCH_PAUSE_REASONS[job.pause_reason] || job.pause_message || '企查查账户异常')}</b>已完成的审核结果已保存，剩余 ${left} 张未完成。</p>`
+        : job.status === 'INTERRUPTED' && left ? `<p class="job-pause"><b>服务重启时任务中断</b>剩余 ${left} 张未审核，可以继续。</p>` : '';
+      const resume = resumable ? `<div class="job-resume"><button type="button" class="primary-button" data-resume-job="${escapeHtml(job.job_id)}">继续审核剩余 ${left} 张</button>${job.status === 'PAUSED_ACCOUNT' ? '<small>请先确认企查查已充值再继续；已审核完成的申请单不会重复调用。</small>' : ''}</div>` : '';
+      return `<article class="job-card ${batchHistoryJob === job.job_id ? 'selected' : ''}"><button type="button" class="job-open" data-job-id="${escapeHtml(job.job_id)}" aria-pressed="${batchHistoryJob === job.job_id}"><div class="job-top"><strong>${businessTypeText(job.business_type)}业务 · ${job.total} 张</strong><span class="job-status job-status-${escapeHtml(job.status)}">${labels[job.status] || escapeHtml(job.status)}</span></div><time class="job-time">${escapeHtml(formatDate(job.created_at))}</time>${scope ? `<small class="job-scope">${escapeHtml(scope)}</small>` : ''}${progress}<div class="job-meta"><span class="job-done">${job.completed} / ${job.total} 已完成${failed}</span><span class="job-risk-count ${job.high_risk ? 'has-risk' : ''}" title="规则初判高风险">高风险 ${job.high_risk}</span></div></button>${pauseNote}${resume}${job.errors.length ? `<details class="job-errors"><summary>失败原因（${job.errors.length}）</summary>${job.errors.map(e => `<p>${escapeHtml(e.application_no)}：${escapeHtml(e.error)}</p>`).join('')}</details>` : ''}</article>`;
     }).join('') : '<div class="empty-list">暂无历史批量审核任务。设置筛选条件后开始审核。</div>';
     $$('[data-job-id]').forEach(b => b.addEventListener('click',() => showJob(b.dataset.jobId)));
+    $$('[data-resume-job]').forEach(b => b.addEventListener('click',() => { b.disabled = true; resumeBatch(b.dataset.resumeJob); }));
 }
 
 function batchResultFilters() {
@@ -647,6 +694,7 @@ function shortDateTime(value) {
 }
 
 function batchResultStatus(item) {
+  if (item.human_review?.stale) return {cls:'warn',text:'待重新认定'};
   if (item.human_review?.new_facts) return {cls:'warn',text:'出现新事实'};
   if (item.human_review?.active) return {cls:'info',text:'已人工复核'};
   if (item.risk_level === 'HIGH' || item.risk_level === 'MEDIUM_HIGH') return {cls:'warn',text:'待人工复核'};
@@ -800,6 +848,7 @@ function bindManagementEvents() {
     catch (e) { toast(e.message); } await renderRiskList();
   });
   $('#confirmStartBatch').addEventListener('click',confirmBatch);
+  $('#batchEnterpriseCheck').addEventListener('change',batchConfirmSummary);
   document.addEventListener('keydown',event => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && $('#auditDetailDialog')?.open && $('#batchSaveDecisionNext')) {
       event.preventDefault();saveBatchDecision(true);

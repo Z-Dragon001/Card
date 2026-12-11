@@ -10,9 +10,11 @@ from datetime import UTC, datetime
 
 from card_audit.enterprise_profiles import credit_key
 from card_audit.models import EnterpriseCheck
-from card_audit.providers.qcc import QccQuery
+from card_audit.providers.qcc import ACCOUNT_ISSUES, QccQuery
 
 API_SECTIONS = {'739': 'abnormal', '740': 'dishonest', '741': 'enforcement'}
+# A registration status that means the company has been de-registered (注销, 注销（简易注销）…). 吊销 and 注销申请中 do not.
+CANCELLED_STATUS = re.compile(r'注销(?:[（(].*[）)])?')
 _LOCKS = [threading.RLock() for _ in range(64)]
 
 
@@ -27,6 +29,19 @@ def unverified_evidence(record, message):
             'complete': False, 'hit': False, 'message': message},
         **{name: {'records': [], 'complete': False, 'hit': False, 'message': message}
            for name in API_SECTIONS.values()}}
+
+
+def enterprise_failure(raw: dict):
+    """Why a check could not be completed for reasons that have nothing to do with the company.
+
+    Returns ('account', issue, message) when the Qichacha account itself is the problem (out of balance, not purchased, bad key,
+    rate limited), ('transient', '', message) for any other failed call, or None when every call got a real answer."""
+    if raw.get('account_issue'):
+        issue = raw['account_issue']
+        return 'account', issue, raw.get('account_message') or ACCOUNT_ISSUES.get(issue, '企查查账户异常')
+    if raw.get('provider_failed'):
+        return 'transient', '', raw.get('provider_message') or '企查查调用失败'
+    return None
 
 
 class EnterpriseRiskService:
@@ -46,7 +61,8 @@ class EnterpriseRiskService:
         started = datetime.now(UTC).isoformat()
         check_id = str(uuid.uuid4())
         responses = {}
-        basic = self.client.query(QccQuery(api_code='2001', search_key=code, refresh=True))
+        state = {}
+        basic = self._call(state, QccQuery(api_code='2001', search_key=code, refresh=True))
         responses['2001'] = [basic.model_dump(mode='json')]
         profile = basic.data if basic.success and isinstance(basic.data, dict) and basic.has_data else None
         identity_ok = bool(profile and credit_key(profile.get('CreditCode')) == code)
@@ -55,25 +71,43 @@ class EnterpriseRiskService:
             'credit_code': code, 'status': content(profile.get('Status')) if profile else '',
             'complete': bool(profile and content(profile.get('Status'))), 'hit': False,
             'message': ''}
-        registration['hit'] = bool(re.fullmatch(r'注销(?:[（(].*[）)])?', registration['status']))
+        registration['hit'] = bool(CANCELLED_STATUS.fullmatch(registration['status']))
         if not registration['complete']:
             registration['message'] = (basic.message if not basic.success else
                 '企业资料未查到或信用代码不一致' if not identity_ok else '登记状态缺失')
         evidence = {'evidence_type': 'enterprise_risk', 'check_id': check_id,
                     'queried_at': started, 'registration': registration}
         for api_code, section in API_SECTIONS.items():
-            evidence[section], responses[api_code] = self._records(code, api_code)
+            if state.get('issue'):
+                # The account is the problem, so every further call would fail (and some are billed): do not make them.
+                evidence[section], responses[api_code] = {'records': [], 'complete': False, 'hit': False,
+                    'message': '企查查账户异常，未发起查询'}, []
+                continue
+            evidence[section], responses[api_code] = self._records(code, api_code, state)
         evidence['hit'] = any(evidence[s]['hit'] for s in ['registration', *API_SECTIONS.values()])
         evidence['incomplete'] = not all(evidence[s]['complete'] for s in ['registration', *API_SECTIONS.values()])
+        if state.get('issue'):
+            evidence['account_issue'], evidence['account_message'] = state['issue'], state['issue_message']
+        if state.get('failed'):
+            evidence['provider_failed'], evidence['provider_message'] = True, state['failed']
         run = {'check_id': check_id, 'credit_code': code, 'started_at': started,
             'finished_at': datetime.now(UTC).isoformat(), 'complete': not evidence['incomplete'],
             'evidence': evidence, 'responses': responses}
         self.store.save(run, profile)
         return EnterpriseCheck(available=not evidence['incomplete'], provider='qichacha',
             company_status=registration['status'], raw=evidence,
-            message='企业核验存在未完成项目' if evidence['incomplete'] else '企业核验完成')
+            message=(f"{ACCOUNT_ISSUES[state['issue']]}，企业核验未完成" if state.get('issue')
+                     else '企业核验存在未完成项目' if evidence['incomplete'] else '企业核验完成'))
 
-    def _records(self, code, api_code):
+    def _call(self, state, query):
+        response = self.client.query(query)
+        if not response.success:
+            state.setdefault('failed', response.message or response.error or '企查查调用失败')
+            if response.account_issue and not state.get('issue'):
+                state['issue'], state['issue_message'] = response.account_issue, response.message or ACCOUNT_ISSUES[response.account_issue]
+        return response
+
+    def _records(self, code, api_code, state):
         result = {'records': [], 'complete': True, 'hit': False, 'message': ''}
         responses, seen = [], set()
         total = None
@@ -81,7 +115,7 @@ class EnterpriseRiskService:
             result['complete'] = False
             result['message'] = message
         for page in range(1, self.max_pages + 1):
-            response = self.client.query(QccQuery(api_code=api_code, search_key=code,
+            response = self._call(state, QccQuery(api_code=api_code, search_key=code,
                                                  page_index=page, refresh=True))
             responses.append(response.model_dump(mode='json'))
             if not response.success:

@@ -88,7 +88,7 @@ class HistoryFilters:
     def __init__(self, manual_status: str='', verification_status: str='', finding_risk: str='', stage: str='',
                  rule_ids: str='', rule_mode: str='any', blacklist_only: bool=False, risk_preset: str='',freshness: str='',sort: str='attention',risk_levels: str='',
                  conclusion_source: str='',blacklist_status: str=''):
-        for name,value,allowed in [('manual_status',manual_status,{'','ACTIVE','UNREVIEWED','NEW_FACTS','REVOKED'}),
+        for name,value,allowed in [('manual_status',manual_status,{'','ACTIVE','UNREVIEWED','NEW_FACTS','REVOKED','REDETERMINE'}),
             ('verification_status',verification_status,{'','PENDING','COMPLETE','HISTORY_UNKNOWN'}),('finding_risk',finding_risk,{'','HIGH','MEDIUM_HIGH','LOW'}),
             ('stage',stage,{'','AGENT','COMPANY','OPERATOR'}),('rule_mode',rule_mode,{'any','all'}),
             ('risk_preset',risk_preset,{'','MID_PLUS'}),('freshness',freshness,{'','CURRENT','STALE','UNVERIFIED'}),
@@ -119,7 +119,10 @@ def _freshness_resolver(request,records_by_key=None):
         record=by_key.get((audit.business_type,audit.application_no))
         flag_current_facts(audit,record,policy)
         result=review_freshness(record,audit)
-        if not audit.human_review.get('active') and audit.rule_set_version!=version and not result['needs_reaudit']:
+        if audit.human_review.get('stale'):
+            result={'status':'REDETERMINE','needs_reaudit':True,'new_facts':False,'redetermine':True,
+                    'message':audit.human_review.get('message') or '原人工结论不再沿用，请重新认定。'}
+        elif not audit.human_review.get('active') and audit.rule_set_version!=version and not result['needs_reaudit']:
             result={'status':'RULES_CHANGED','needs_reaudit':True,'message':'规则或阈值已更新，保留上次审核结果。'}
         audit.freshness=result
         return result

@@ -71,3 +71,15 @@ class EnterpriseProfileStore:
                 registration_status,industry_code,industry_name,subindustry_code,subindustry_name,
                 middle_code,middle_name,small_code,small_name,profile_fetched_at,
                 last_attempt_at,last_attempt_complete FROM enterprise_profiles''')}
+
+    def status_rows(self) -> list[dict]:
+        """Registration facts of every known company (read-only; used by risk analytics)."""
+        with self._connect() as c:
+            return [dict(r) for r in c.execute('''SELECT credit_code,company_name,registration_status,profile_json,
+                profile_fetched_at,last_attempt_at,last_attempt_complete FROM enterprise_profiles''')]
+
+    def fingerprint(self) -> str:
+        with self._connect() as c:
+            count,latest,fetched=c.execute(
+                'SELECT count(*),COALESCE(max(last_attempt_at),\'\'),COALESCE(max(profile_fetched_at),\'\') FROM enterprise_profiles').fetchone()
+        return f'{count}|{latest}|{fetched}'

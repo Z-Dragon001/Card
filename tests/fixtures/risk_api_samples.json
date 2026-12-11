@@ -1,0 +1,1116 @@
+{
+ "settings": {
+  "flash_since": "2025-12-07",
+  "flash_threshold_days": 180,
+  "new_card_statuses": [
+   "已处理",
+   "制卡中"
+  ],
+  "cancel_statuses": [
+   "已处理"
+  ],
+  "cancel_time_fallback": "APPLICATION_TIME",
+  "cancel_match_mode": "AUTO",
+  "rate_min_coverage": 0.6,
+  "flash_since_pinned": false,
+  "today": "2026-12-07"
+ },
+ "overview": {
+  "by_business": [
+   {
+    "business_type": "NEW",
+    "label": "新办",
+    "applications": 17,
+    "audited": 3,
+    "audit_coverage_rate": 17.647058823529413,
+    "high_risk": 2,
+    "computed_high_risk": 2,
+    "human_reviewed": 0,
+    "human_downgraded_from_high": 0,
+    "redetermine": 0,
+    "new_facts": 0,
+    "unverified": 3,
+    "reaudit_required": 0,
+    "reaudit_breakdown": {}
+   },
+   {
+    "business_type": "REPLACE",
+    "label": "补办",
+    "applications": 0,
+    "audited": 0,
+    "audit_coverage_rate": 0,
+    "high_risk": 0,
+    "computed_high_risk": 0,
+    "human_reviewed": 0,
+    "human_downgraded_from_high": 0,
+    "redetermine": 0,
+    "new_facts": 0,
+    "unverified": 0,
+    "reaudit_required": 0,
+    "reaudit_breakdown": {}
+   },
+   {
+    "business_type": "CANCEL",
+    "label": "注销",
+    "applications": 5,
+    "audited": 0,
+    "audit_coverage_rate": 0.0,
+    "high_risk": 0,
+    "computed_high_risk": 0,
+    "human_reviewed": 0,
+    "human_downgraded_from_high": 0,
+    "redetermine": 0,
+    "new_facts": 0,
+    "unverified": 0,
+    "reaudit_required": 0,
+    "reaudit_breakdown": {}
+   },
+   {
+    "business_type": "CHANGE",
+    "label": "变更",
+    "applications": 0,
+    "audited": 0,
+    "audit_coverage_rate": 0,
+    "high_risk": 0,
+    "computed_high_risk": 0,
+    "human_reviewed": 0,
+    "human_downgraded_from_high": 0,
+    "redetermine": 0,
+    "new_facts": 0,
+    "unverified": 0,
+    "reaudit_required": 0,
+    "reaudit_breakdown": {}
+   }
+  ],
+  "totals": {
+   "applications": 22,
+   "audited": 3,
+   "unaudited": 19,
+   "unverified": 3,
+   "reaudit_required": 0,
+   "high_risk_needs_reaudit": 0,
+   "human_reviewed": 0,
+   "new_facts": 0,
+   "computed_high_risk": 2,
+   "redetermine": 0,
+   "human_downgraded_from_high": 0,
+   "reaudit_breakdown": {}
+  },
+  "flash": {
+   "flash": 3,
+   "flash_rate": 0.5,
+   "since": "2025-12-07",
+   "threshold_days": 180,
+   "rate_reliable": true,
+   "qcc_checked_rate": 0.6428571428571429
+  },
+  "three": {
+   "companies": 2,
+   "applications": 2,
+   "verified": 3,
+   "coverage_rate": 0.1875,
+   "date_from": "2025-12-07",
+   "date_to": "2026-12-07"
+  }
+ },
+ "flash_summary": {
+  "params": {
+   "since": "2026-01-01",
+   "threshold_days": 180,
+   "today": "2026-12-07"
+  },
+  "scope_companies": 14,
+  "counts": {
+   "flash": 3,
+   "observing": 4,
+   "unverified": 3,
+   "late": 1,
+   "normal": 2,
+   "anomaly": 1
+  },
+  "flash_sources": {
+   "cancel_order_only": 1,
+   "qcc_only": 1,
+   "both": 1
+  },
+  "decidable": 6,
+  "flash_rate": 0.5,
+  "coverage": {
+   "qcc_checked": 9,
+   "qcc_checked_rate": 0.6428571428571429,
+   "with_cancel_order": 3,
+   "rate_reliable": true,
+   "rate_min_coverage": 0.6
+  }
+ },
+ "flash_trend_cancel": {
+  "basis": "cancel",
+  "items": [
+   {
+    "month": "2026-01",
+    "flash": 0
+   },
+   {
+    "month": "2026-02",
+    "flash": 0
+   },
+   {
+    "month": "2026-03",
+    "flash": 0
+   },
+   {
+    "month": "2026-04",
+    "flash": 2
+   },
+   {
+    "month": "2026-05",
+    "flash": 1
+   },
+   {
+    "month": "2026-06",
+    "flash": 0
+   },
+   {
+    "month": "2026-07",
+    "flash": 0
+   },
+   {
+    "month": "2026-08",
+    "flash": 0
+   },
+   {
+    "month": "2026-09",
+    "flash": 0
+   },
+   {
+    "month": "2026-10",
+    "flash": 0
+   },
+   {
+    "month": "2026-11",
+    "flash": 0
+   },
+   {
+    "month": "2026-12",
+    "flash": 0
+   }
+  ]
+ },
+ "flash_trend_start": {
+  "basis": "start",
+  "items": [
+   {
+    "month": "2026-01",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-02",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-03",
+    "flash": 3,
+    "observing": 0,
+    "unverified": 3,
+    "late": 1,
+    "normal": 2,
+    "anomaly": 1,
+    "flash_rate": 0.5
+   },
+   {
+    "month": "2026-04",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-05",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-06",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-07",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-08",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-09",
+    "flash": 0,
+    "observing": 3,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-10",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-11",
+    "flash": 0,
+    "observing": 1,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   },
+   {
+    "month": "2026-12",
+    "flash": 0,
+    "observing": 0,
+    "unverified": 0,
+    "late": 0,
+    "normal": 0,
+    "anomaly": 0,
+    "flash_rate": null
+   }
+  ]
+ },
+ "flash_distribution": {
+  "bin_width": 30,
+  "bins": [
+   {
+    "from": 0,
+    "to": 29,
+    "count": 0,
+    "is_flash": true
+   },
+   {
+    "from": 30,
+    "to": 59,
+    "count": 2,
+    "is_flash": true
+   },
+   {
+    "from": 60,
+    "to": 89,
+    "count": 1,
+    "is_flash": true
+   },
+   {
+    "from": 90,
+    "to": 119,
+    "count": 0,
+    "is_flash": true
+   },
+   {
+    "from": 120,
+    "to": 149,
+    "count": 0,
+    "is_flash": true
+   },
+   {
+    "from": 150,
+    "to": 179,
+    "count": 0,
+    "is_flash": true
+   },
+   {
+    "from": 180,
+    "to": 209,
+    "count": 0,
+    "is_flash": false
+   },
+   {
+    "from": 210,
+    "to": 239,
+    "count": 1,
+    "is_flash": false
+   },
+   {
+    "from": 240,
+    "to": 269,
+    "count": 0,
+    "is_flash": false
+   },
+   {
+    "from": 270,
+    "to": 299,
+    "count": 0,
+    "is_flash": false
+   },
+   {
+    "from": 300,
+    "to": 329,
+    "count": 0,
+    "is_flash": false
+   },
+   {
+    "from": 330,
+    "to": 359,
+    "count": 0,
+    "is_flash": false
+   }
+  ],
+  "threshold_days": 180
+ },
+ "flash_companies": {
+  "items": [
+   {
+    "credit_code": "COMPA",
+    "company_name": "公司COMPA",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-A",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": {
+     "application_no": "K-A",
+     "at": "2026-04-20",
+     "source": "CANCEL_CARD_TIME",
+     "status": "已处理"
+    },
+    "qcc": {
+     "checked": false,
+     "status": "",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": null,
+     "cancel_date_missing": false
+    },
+    "gap_days": 50,
+    "sources": [
+     "CANCEL_ORDER"
+    ],
+    "state": "FLASH",
+    "state_label": "快闪型",
+    "unverified_reason": null,
+    "event_at": "2026-04-20"
+   },
+   {
+    "credit_code": "COMPC",
+    "company_name": "公司COMPC",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-C",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": {
+     "application_no": "K-C",
+     "at": "2026-04-20",
+     "source": "CANCEL_CARD_TIME",
+     "status": "已处理"
+    },
+    "qcc": {
+     "checked": true,
+     "status": "注销",
+     "is_cancelled": true,
+     "cancel_at": "2026-05-02",
+     "fetched_at": "2026-12-01T03:00:00+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": 50,
+    "sources": [
+     "CANCEL_ORDER",
+     "QCC"
+    ],
+    "state": "FLASH",
+    "state_label": "快闪型",
+    "unverified_reason": null,
+    "event_at": "2026-04-20"
+   },
+   {
+    "credit_code": "COMPB",
+    "company_name": "公司COMPB",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-B",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 2,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "注销",
+     "is_cancelled": true,
+     "cancel_at": "2026-05-02",
+     "fetched_at": "2026-12-01T03:00:00+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": 62,
+    "sources": [
+     "QCC"
+    ],
+    "state": "FLASH",
+    "state_label": "快闪型",
+    "unverified_reason": null,
+    "event_at": "2026-05-02"
+   },
+   {
+    "credit_code": "COMPD",
+    "company_name": "公司COMPD",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-D",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": {
+     "application_no": "K-D",
+     "at": "2026-09-30",
+     "source": "CANCEL_CARD_TIME",
+     "status": "已处理"
+    },
+    "qcc": {
+     "checked": false,
+     "status": "",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": null,
+     "cancel_date_missing": false
+    },
+    "gap_days": 213,
+    "sources": [
+     "CANCEL_ORDER"
+    ],
+    "state": "LATE",
+    "state_label": "已注销·超阈值",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "COMPF",
+    "company_name": "公司COMPF",
+    "start_at": "2026-11-01",
+    "start_application_no": "N-F",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": false,
+     "status": "",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": null,
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "OBSERVING",
+    "state_label": "观察期内",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "91420000000000TA01",
+    "company_name": "公司91420000000000TA01",
+    "start_at": "2026-09-10",
+    "start_application_no": "N-T1",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "存续",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": "2026-12-07T09:34:55.182311+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "OBSERVING",
+    "state_label": "观察期内",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "91420000000000TB02",
+    "company_name": "公司91420000000000TB02",
+    "start_at": "2026-09-10",
+    "start_application_no": "N-T2",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "存续",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": "2026-12-07T09:34:55.206163+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "OBSERVING",
+    "state_label": "观察期内",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "91420000000000TC03",
+    "company_name": "公司91420000000000TC03",
+    "start_at": "2026-09-10",
+    "start_application_no": "N-T3",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "存续",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": "2026-12-07T09:34:55.235042+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "OBSERVING",
+    "state_label": "观察期内",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "COMPE",
+    "company_name": "公司COMPE",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-E",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "存续（在营、开业、在册）",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": "2026-12-01T03:00:00+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "NORMAL",
+    "state_label": "正常",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "COMPG",
+    "company_name": "公司COMPG",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-G",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": false,
+     "status": "",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": null,
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "UNVERIFIED",
+    "state_label": "待核验",
+    "unverified_reason": "NOT_CHECKED",
+    "event_at": null
+   },
+   {
+    "credit_code": "COMPH",
+    "company_name": "公司COMPH",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-H",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "注销",
+     "is_cancelled": true,
+     "cancel_at": null,
+     "fetched_at": "2026-12-01T03:00:00+00:00",
+     "cancel_date_missing": true
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "UNVERIFIED",
+    "state_label": "待核验",
+    "unverified_reason": "CANCEL_DATE_MISSING",
+    "event_at": null
+   },
+   {
+    "credit_code": "COMPI",
+    "company_name": "公司COMPI",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-I",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "注销",
+     "is_cancelled": true,
+     "cancel_at": "2026-02-10",
+     "fetched_at": "2026-12-01T03:00:00+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "ANOMALY",
+    "state_label": "数据异常",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "COMPM",
+    "company_name": "公司COMPM",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-M",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": true,
+     "status": "存续（在营、开业、在册）",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": "2026-12-01T03:00:00+00:00",
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "NORMAL",
+    "state_label": "正常",
+    "unverified_reason": null,
+    "event_at": null
+   },
+   {
+    "credit_code": "COMPK",
+    "company_name": "公司COMPK",
+    "start_at": "2026-03-01",
+    "start_application_no": "N-K",
+    "card_types": [
+     "LEGAL"
+    ],
+    "application_count": 1,
+    "cancel_order": null,
+    "qcc": {
+     "checked": false,
+     "status": "",
+     "is_cancelled": false,
+     "cancel_at": null,
+     "fetched_at": null,
+     "cancel_date_missing": false
+    },
+    "gap_days": null,
+    "sources": [],
+    "state": "UNVERIFIED",
+    "state_label": "待核验",
+    "unverified_reason": "NOT_CHECKED",
+    "event_at": null
+   }
+  ],
+  "total": 14,
+  "page": 1,
+  "page_size": 50
+ },
+ "flash_detail_both": {
+  "company": {
+   "credit_code": "COMPC",
+   "company_name": "公司COMPC",
+   "start_at": "2026-03-01",
+   "start_application_no": "N-C",
+   "card_types": [
+    "LEGAL"
+   ],
+   "application_count": 1,
+   "cancel_order": {
+    "application_no": "K-C",
+    "at": "2026-04-20",
+    "source": "CANCEL_CARD_TIME",
+    "status": "已处理"
+   },
+   "qcc": {
+    "checked": true,
+    "status": "注销",
+    "is_cancelled": true,
+    "cancel_at": "2026-05-02",
+    "fetched_at": "2026-12-01T03:00:00+00:00",
+    "cancel_date_missing": false
+   },
+   "gap_days": 50,
+   "sources": [
+    "CANCEL_ORDER",
+    "QCC"
+   ],
+   "state": "FLASH",
+   "state_label": "快闪型",
+   "unverified_reason": null,
+   "event_at": "2026-04-20"
+  },
+  "first_apply_at": "2026-03-01",
+  "first_application_no": "N-C",
+  "threshold_days": 180,
+  "calculation": [
+   {
+    "source": "CANCEL_ORDER",
+    "ref": "K-C",
+    "at": "2026-04-20",
+    "status": "已处理",
+    "time_source": "CANCEL_CARD_TIME",
+    "gap_days": 50,
+    "used": true,
+    "ignored_reason": null,
+    "within_threshold": true
+   },
+   {
+    "source": "QCC",
+    "ref": "注销",
+    "at": "2026-05-02",
+    "status": "注销",
+    "time_source": "RevokeInfo.CancelDate",
+    "gap_days": 62,
+    "used": true,
+    "ignored_reason": null,
+    "within_threshold": true
+   }
+  ],
+  "reason_text": null
+ },
+ "flash_detail_ignored": {
+  "company": {
+   "credit_code": "COMPM",
+   "company_name": "公司COMPM",
+   "start_at": "2026-03-01",
+   "start_application_no": "N-M",
+   "card_types": [
+    "LEGAL"
+   ],
+   "application_count": 1,
+   "cancel_order": null,
+   "qcc": {
+    "checked": true,
+    "status": "存续（在营、开业、在册）",
+    "is_cancelled": false,
+    "cancel_at": null,
+    "fetched_at": "2026-12-01T03:00:00+00:00",
+    "cancel_date_missing": false
+   },
+   "gap_days": null,
+   "sources": [],
+   "state": "NORMAL",
+   "state_label": "正常",
+   "unverified_reason": null,
+   "event_at": null
+  },
+  "first_apply_at": "2026-03-01",
+  "first_application_no": "N-M",
+  "threshold_days": 180,
+  "calculation": [
+   {
+    "source": "CANCEL_ORDER",
+    "ref": "K-M",
+    "at": "2026-04-01",
+    "status": "已处理",
+    "time_source": "CANCEL_CARD_TIME",
+    "gap_days": 31,
+    "used": false,
+    "ignored_reason": "注销单的卡号不是最新新办申请的卡",
+    "within_threshold": false
+   },
+   {
+    "source": "QCC",
+    "ref": "存续（在营、开业、在册）",
+    "at": null,
+    "status": "存续（在营、开业、在册）",
+    "time_source": "RevokeInfo.CancelDate",
+    "gap_days": null,
+    "used": false,
+    "ignored_reason": "企查查登记状态不是注销",
+    "within_threshold": false
+   }
+  ],
+  "reason_text": null
+ },
+ "three_summary": {
+  "params": {
+   "date_from": "2026-01-01",
+   "date_to": "2026-12-07"
+  },
+  "total_applications": 16,
+  "verified": 3,
+  "unverified": 13,
+  "coverage_rate": 0.1875,
+  "three_anomaly_applications": 2,
+  "three_anomaly_companies": 2,
+  "by_type": {
+   "abnormal": 1,
+   "dishonest": 1,
+   "enforcement": 1
+  },
+  "multi_type": 1,
+  "overlap": {
+   "only_abnormal": 1,
+   "only_dishonest": 0,
+   "only_enforcement": 0,
+   "two": 1,
+   "three": 0
+  }
+ },
+ "three_trend": {
+  "items": [
+   {
+    "month": "2026-01",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-02",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-03",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-04",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-05",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-06",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-07",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-08",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-09",
+    "applications": 2,
+    "abnormal": 1,
+    "dishonest": 1,
+    "enforcement": 1
+   },
+   {
+    "month": "2026-10",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-11",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   },
+   {
+    "month": "2026-12",
+    "applications": 0,
+    "abnormal": 0,
+    "dishonest": 0,
+    "enforcement": 0
+   }
+  ]
+ },
+ "three_applications": {
+  "items": [
+   {
+    "application_no": "N-T2",
+    "credit_code": "91420000000000TB02",
+    "company_name": "公司91420000000000TB02",
+    "application_time": "2026-09-10T10:00:00",
+    "checked_at": "2026-12-07T09:34:55.206163+00:00",
+    "audit_id": "f93b77da-e3aa-4958-a072-a139db3024a1",
+    "app_count": 1,
+    "types": [
+     "dishonest",
+     "enforcement"
+    ],
+    "counts": {
+     "abnormal": 0,
+     "dishonest": 1,
+     "enforcement": 2
+    }
+   },
+   {
+    "application_no": "N-T1",
+    "credit_code": "91420000000000TA01",
+    "company_name": "公司91420000000000TA01",
+    "application_time": "2026-09-10T10:00:00",
+    "checked_at": "2026-12-07T09:34:55.182311+00:00",
+    "audit_id": "c55cc043-aae9-483b-a557-4e7ae480e52c",
+    "app_count": 1,
+    "types": [
+     "abnormal"
+    ],
+    "counts": {
+     "abnormal": 1,
+     "dishonest": 0,
+     "enforcement": 0
+    }
+   }
+  ],
+  "total": 2,
+  "page": 1,
+  "page_size": 10
+ },
+ "three_detail": {
+  "application_no": "N-T2",
+  "company_name": "公司91420000000000TB02",
+  "credit_code": "91420000000000TB02",
+  "application_time": "2026-09-10T10:00:00",
+  "audit_id": "f93b77da-e3aa-4958-a072-a139db3024a1",
+  "checked_at": "2026-12-07T09:34:55.206163+00:00",
+  "sections": {
+   "abnormal": {
+    "label": "经营异常",
+    "hit": false,
+    "count": 0,
+    "complete": true,
+    "records": []
+   },
+   "dishonest": {
+    "label": "失信核查",
+    "hit": true,
+    "count": 1,
+    "complete": true,
+    "records": [
+     {
+      "Id": "S1",
+      "Anno": "(2026)执1号",
+      "Liandate": "2026-02-01",
+      "ActionRemark": "违反财产报告制度"
+     }
+    ]
+   },
+   "enforcement": {
+    "label": "被执行核查",
+    "hit": true,
+    "count": 2,
+    "complete": true,
+    "records": [
+     {
+      "Id": "Z1",
+      "Anno": "(2026)执2号",
+      "Liandate": "2026-03-01",
+      "Biaodi": "100.00"
+     },
+     {
+      "Id": "Z2",
+      "Anno": "(2026)执3号",
+      "Liandate": "2026-03-02",
+      "Biaodi": "200.00"
+     }
+    ]
+   }
+  }
+ },
+ "enrichment_estimate": {
+  "companies": 2,
+  "calls_per_company": 1,
+  "estimated_calls": 2,
+  "max_allowed": 5000,
+  "configured": false,
+  "interface": "企业信息核验（2001）",
+  "with_cancel_order": 0
+ }
+}
