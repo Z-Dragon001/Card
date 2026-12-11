@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>批量审核确认弹窗 · 优化示例</title>
+<style>
+:root{--ink:#1d2939;--sub:#667085;--faint:#98a2b3;--line:#e8ecf2;--blue:#2f62d9;--blue-soft:#eaf2ff;--red:#d64545;--red-bg:#fdeceb;--amber:#b06f22;--amber-bg:#fff3e4;--green:#2f8a5b;--green-bg:#e8f6ee}
+*{box-sizing:border-box}
+body{margin:0;padding:28px 32px 60px;background:#f1f4f9;color:var(--ink);font:14px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+h1{margin:0 0 4px;font-size:20px}
+.lead{margin:0 0 22px;color:var(--sub);font-size:13px}
+.note{margin:0 0 26px;padding:10px 14px;border-radius:10px;background:#fff;border:1px solid var(--line);color:var(--sub);font-size:12.5px}
+.sec{margin:0 0 14px;font-size:15px;font-weight:700}
+.sec small{margin-left:8px;color:var(--faint);font-weight:400;font-size:12.5px}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,520px));gap:28px;align-items:start;margin-bottom:38px}
+@media(max-width:1180px){.row{grid-template-columns:minmax(0,520px)}}
+.cap{margin:0 0 8px;color:var(--faint);font-size:12px}
+.stage{padding:26px;border-radius:16px;background:#cfd6e2;display:flex;justify-content:center}
+
+/* ---- the dialog ---- */
+.dlg{width:100%;max-width:480px;background:#fff;border-radius:16px;box-shadow:0 24px 70px rgba(20,43,77,.28);overflow:hidden}
+.dh{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 0}
+.dh h2{margin:0;font-size:17px;font-weight:700}
+.dh button{border:0;background:none;color:var(--faint);font-size:22px;line-height:1;cursor:pointer}
+.db{padding:14px 22px 6px}
+.scope{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin:0 0 4px}
+.scope b{font-size:30px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+.scope span{color:var(--sub);font-size:13.5px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 16px}
+.chip{padding:2px 10px;border-radius:999px;background:#f1f3f6;color:var(--sub);font-size:12px}
+
+/* option card: checkbox, title and cost on one line */
+.opt{display:grid;grid-template-columns:20px 1fr;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;transition:.15s}
+.opt.on{border-color:#b7cbef;background:#f7faff}
+.opt input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--blue)}
+.opt .t{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;font-weight:600;font-size:14px}
+.opt .t em{font-style:normal;padding:1px 9px;border-radius:999px;background:var(--amber-bg);color:var(--amber);font-size:11.5px;font-weight:600;white-space:nowrap}
+.opt .d{margin:3px 0 0;color:var(--sub);font-size:12.5px;line-height:1.6}
+.cost{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:12px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.cost div{padding:10px 14px;border-left:1px solid var(--line)}
+.cost div:first-child{border-left:0}
+.cost small{display:block;color:var(--faint);font-size:11.5px}
+.cost b{font-size:17px;font-weight:700;white-space:nowrap}
+.cost b i{font-style:normal;font-size:12px;color:var(--faint);font-weight:500;margin-left:2px}
+.tip{display:flex;gap:8px;margin:12px 0 0;padding:10px 12px;border-radius:10px;background:#f7f9fc;color:var(--sub);font-size:12.5px;line-height:1.65}
+.tip svg{flex:0 0 16px;margin-top:3px}
+.off{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:#f7f9fc;color:var(--sub);font-size:12.5px;line-height:1.65}
+.more{margin:10px 0 0}
+.more summary{color:var(--faint);font-size:12px;cursor:pointer;list-style:none}
+.more summary::-webkit-details-marker{display:none}
+.more summary::after{content:" ›"}
+.more p{margin:6px 0 0;color:var(--sub);font-size:12.5px;line-height:1.7}
+.da{display:flex;justify-content:flex-end;gap:10px;padding:16px 22px 20px}
+.btn{height:38px;padding:0 20px;border-radius:10px;border:1px solid #d9e0ea;background:#fff;color:#344054;font-size:13.5px;font-weight:600;cursor:pointer}
+.btn.pri{border-color:var(--blue);background:var(--blue);color:#fff}
+
+/* ---- variant B: a stepper-like summary, still one screen ---- */
+.dlg.b .db{padding-top:12px}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:2px 0 14px}
+.sum div{padding:12px 14px;border-radius:12px;background:#f7f9fc}
+.sum small{display:block;color:var(--faint);font-size:11.5px}
+.sum b{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.sum b i{font-style:normal;font-size:12.5px;color:var(--faint);font-weight:500;margin-left:3px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 4px}
+.seg label{display:block;padding:12px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.seg label.on{border-color:var(--blue);background:var(--blue-soft);box-shadow:inset 0 0 0 1px var(--blue)}
+.seg strong{display:block;font-size:13.5px}
+.seg span{display:block;margin-top:2px;color:var(--sub);font-size:12px;line-height:1.55}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+
+/* ---- job cards ---- */
+.jobs{display:grid;gap:12px;max-width:380px}
+.job{border:1px solid #e3e8ef;border-radius:12px;background:#fff;padding:14px 16px}
+.job .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.job .top strong{font-size:14px}
+.st{padding:1px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.st.run{background:#e8f0fe;color:#2f5fc4}.st.pause{background:var(--amber-bg);color:var(--amber)}.st.ok{background:var(--green-bg);color:var(--green)}
+.job time{display:block;color:var(--faint);font-size:12px}
+.bar{height:6px;border-radius:3px;background:#eef1f5;overflow:hidden;margin:10px 0 8px}.bar i{display:block;height:100%;border-radius:3px;background:var(--blue)}
+.bar.pause i{background:#e8a24a}
+.meta{display:flex;justify-content:space-between;color:var(--sub);font-size:12.5px}
+.alert{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:var(--amber-bg);color:var(--amber);font-size:12.5px;line-height:1.65}
+.alert b{display:block;margin-bottom:1px}
+.act{display:flex;align-items:center;gap:10px;margin-top:12px}
+.act .btn{height:32px;padding:0 14px;font-size:12.5px}
+.act small{color:var(--faint);font-size:11.5px;line-height:1.5}
+.tag{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:999px;background:#e8edff;color:#3b4fc4;font-size:11.5px;font-weight:600;vertical-align:middle}
+</style>
+</head>
+<body>
+<h1>批量审核确认弹窗 · 优化示例</h1>
+<p class="lead">示例页，数据为模拟，未改动项目文件。</p>
+<p class="note">现在的问题：勾选框被挤到卡片上方居中、与文字不在一行；信息分三段灰字平铺，主次不分；底部一大段说明占了半个弹窗。下面给两个方案，配色沿用项目现有的蓝、琥珀、灰。</p>
+
+<h2 class="sec">方案 A：保持原来的结构，把信息理顺 <small>改动最小</small></h2>
+<div class="row">
+  <div>
+    <p class="cap">勾选「企业核验」时</p>
+    <div class="stage"><div class="dlg">
+      <div class="dh"><h2>确认开始历史批量审核</h2><button aria-label="关闭">×</button></div>
+      <div class="db">
+        <p class="scope"><b>5,461</b><span>张申请单</span></p>
+        <div class="chips"><span class="chip">新办业务</span><span class="chip">全部状态</span></div>
+        <label class="opt on"><input type="checkbox" checked>
+          <div><div class="t">同时进行企业核验（企查查）<em>按次收费</em></div>
+          <p class="d">登记状态、经营异常、失信、被执行，每张申请单约 4 次调用。</p></div></label>
+        <div class="cost">
+          <div><small>最多调用</small><b>21,844<i>次</i></b></div>
+          <div><small>申请单</small><b>5,461<i>张</i></b></div>
+          <div><small>每张约</small><b>4<i>次</i></b></div>
+        </div>
+        <div class="tip"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#667085" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5v.01" stroke-linecap="round"/></svg>
+          <span>同一企业有多张申请单时，每张都会调用。企查查余额不足、套餐失效或密钥异常时任务会自动暂停，处理好后点「继续」，只审核剩下的。</span></div>
+      </div>
+      <div class="da"><button class="btn">取消</button><button class="btn pri">确定开始</button></div>
+    </div></div>
+  </div>
+  <div>
+    <p class="cap">取消勾选时（不调用企查查）</p>
+    <div class="stage"><div class="dlg">
+      <div class="dh"><h2>确认开始历史批量审核</h2><button aria-label="关闭">×</button></div>
+      <div class="db">
+        <p class="scope"><b>5,461</b><span>张申请单</span></p>
+        <div class="chips"><span class="chip">新办业务</span><span class="chip">全部状态</span></div>
+        <label class="opt"><input type="checkbox">
+          <div><div class="t">同时进行企业核验（企查查）<em>按次收费</em></div>
+          <p class="d">登记状态、经营异常、失信、被执行，每张申请单约 4 次调用。</p></div></label>
+        <div class="off">本次不调用企查查，企业核验类规则将显示「待核验」。之后可以对需要的申请单单独补做。</div>
+      </div>
+      <div class="da"><button class="btn">取消</button><button class="btn pri">确定开始</button></div>
+    </div></div>
+  </div>
+</div>
+
+<h2 class="sec">方案 B：先选方式，再看费用 <small>更直观，改动稍大</small></h2>
+<div class="row">
+  <div>
+    <p class="cap">选「含企业核验」</p>
+    <div class="stage"><div class="dlg b">
+      <div class="dh"><h2>确认开始历史批量审核</h2><button aria-label="关闭">×</button></div>
+      <div class="db">
+        <div class="sum"><div><small>审核范围</small><b>5,461<i>张</i></b></div><div><small>业务 · 状态</small><b style="font-size:15px;line-height:2">新办 · 全部状态</b></div></div>
+        <div class="seg">
+          <label class="on"><input type="radio" name="m" checked><strong>含企业核验</strong><span>同时查企查查，结果完整</span></label>
+          <label><input type="radio" name="m"><strong>仅规则审核</strong><span>不调用企查查，不产生费用</span></label>
+        </div>
+        <div class="cost">
+          <div><small>预计最多调用</small><b>21,844<i>次</i></b></div>
+          <div><small>每张约</small><b>4<i>次</i></b></div>
+          <div><small>计费</small><b style="font-size:14px;line-height:1.9">按次收费</b></div>
+        </div>
+        <div class="tip"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#667085" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5v.01" stroke-linecap="round"/></svg>
+          <span>余额不足、套餐失效或密钥异常时会自动暂停，已完成的不会丢，处理好后点「继续」。</span></div>
+      </div>
+      <div class="da"><button class="btn">取消</button><button class="btn pri">确定开始</button></div>
+    </div></div>
+  </div>
+  <div>
+    <p class="cap">选「仅规则审核」</p>
+    <div class="stage"><div class="dlg b">
+      <div class="dh"><h2>确认开始历史批量审核</h2><button aria-label="关闭">×</button></div>
+      <div class="db">
+        <div class="sum"><div><small>审核范围</small><b>5,461<i>张</i></b></div><div><small>业务 · 状态</small><b style="font-size:15px;line-height:2">新办 · 全部状态</b></div></div>
+        <div class="seg">
+          <label><input type="radio" name="n"><strong>含企业核验</strong><span>同时查企查查，结果完整</span></label>
+          <label class="on"><input type="radio" name="n" checked><strong>仅规则审核</strong><span>不调用企查查，不产生费用</span></label>
+        </div>
+        <div class="off">企业核验类规则将显示「待核验」，三异统计不会新增这批申请单的数据。</div>
+      </div>
+      <div class="da"><button class="btn">取消</button><button class="btn pri">确定开始</button></div>
+    </div></div>
+  </div>
+</div>
+
+<h2 class="sec">批次卡片：暂停与继续 <small>两个方案共用，原来只有一行小字</small></h2>
+<div class="row" style="grid-template-columns:minmax(0,380px) minmax(0,380px)">
+  <div class="jobs">
+    <div class="job"><div class="top"><strong>新办业务 · 5461 张</strong><span class="st pause">已暂停</span></div>
+      <time>12-11 09:20</time>
+      <div class="bar pause"><i style="width:37%"></i></div>
+      <div class="meta"><span>2,018 / 5,461 已完成</span><span>高风险 124</span></div>
+      <div class="alert"><b>企查查余额或调用次数不足</b>已完成的审核结果已保存，剩余 3,443 张未完成。</div>
+      <div class="act"><button class="btn pri">继续审核剩余 3,443 张</button></div>
+      <div class="act" style="margin-top:6px"><small>请先确认企查查已充值再继续；已审核完成的申请单不会重复调用。</small></div>
+    </div>
+  </div>
+  <div class="jobs">
+    <div class="job"><div class="top"><strong>新办业务 · 5461 张</strong><span class="st run">审核中</span></div>
+      <time>12-11 09:20</time>
+      <div class="bar"><i style="width:64%"></i></div>
+      <div class="meta"><span>3,495 / 5,461 已完成</span><span>高风险 211</span></div></div>
+    <div class="job"><div class="top"><strong>新办业务 · 5461 张</strong><span class="st ok">已完成</span></div>
+      <time>12-10 16:02</time>
+      <div class="bar"><i style="width:100%;background:#3a9a6a"></i></div>
+      <div class="meta"><span>5,461 / 5,461 已完成</span><span>高风险 342</span></div></div>
+  </div>
+</div>
+</body>
+</html>

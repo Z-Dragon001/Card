@@ -169,14 +169,14 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const fmt=n=>Number(n).toLocaleString('en-US');
 const TODAY=new Date('2026-12-07T12:00:00');
 const iso=d=>d.toISOString().slice(0,10);
-const COL={NEW:'#2f62d9',REPLACE:'#6f96ec',CANCEL:'#a9c0f3',CHANGE:'#cdd6e4'};
+const COL={NEW:'#175cd3',REPLACE:'#0b9488',CANCEL:'#d98b23',CHANGE:'#8b62c7'},BIZ=['NEW','REPLACE','CANCEL','CHANGE'];
 const NAME={NEW:'新办',REPLACE:'补办',CANCEL:'注销',CHANGE:'变更'};
 /* ---- mock: 全量总览（与业务筛选无关） ---- */
 const OVER=[
- {k:'NEW',applications:3214,completed:2968,daily:8.81,audited:2210,high:186,unverified:94,reaudit:41,human:122},
- {k:'REPLACE',applications:486,completed:431,daily:1.33,audited:262,high:9,unverified:14,reaudit:6,human:8},
- {k:'CANCEL',applications:192,completed:181,daily:0.53,audited:96,high:3,unverified:5,reaudit:2,human:3},
- {k:'CHANGE',applications:301,completed:274,daily:0.82,audited:148,high:7,unverified:9,reaudit:3,human:5},
+ {k:'NEW',applications:3214,completed:2968,today:12,audited:2210,high:186,unverified:94,reaudit:41,human:122},
+ {k:'REPLACE',applications:486,completed:431,today:3,audited:262,high:9,unverified:14,reaudit:6,human:8},
+ {k:'CANCEL',applications:192,completed:181,today:1,audited:96,high:3,unverified:5,reaudit:2,human:3},
+ {k:'CHANGE',applications:301,completed:274,today:0,audited:148,high:7,unverified:9,reaudit:3,human:5},
 ];
 const sum=k=>OVER.reduce((s,r)=>s+r[k],0);
 /* ---- mock: 受筛选影响的趋势 / 地区 / 行业 ---- */
@@ -185,14 +185,17 @@ const FACTOR={ALL:1,NEW:.766,REPLACE:.116,CANCEL:.046,CHANGE:.072};
 function rnd(seed){let x=seed*9301+49297;return()=>{x=(x*9301+49297)%233280;return x/233280}}
 function monthsOf(from,to){const out=[];let c=new Date(from.getFullYear(),from.getMonth(),1);while(c<=to){out.push(c.getFullYear()+'-'+String(c.getMonth()+1).padStart(2,'0'));c=new Date(c.getFullYear(),c.getMonth()+1,1)}return out}
 function trendData(){const ms=monthsOf(new Date(st.from),new Date(st.to)),r=rnd(7);
-  return ms.map((m,i)=>{const base=(260+Math.sin(i/1.6)*70+i*8)*FACTOR[st.biz]*(0.88+r()*.25);const a=Math.round(base);return{month:m,applications:a,success:Math.round(a*(.86+r()*.1))}})}
+  const SH={NEW:.766,REPLACE:.116,CANCEL:.046,CHANGE:.072};
+  return ms.map((m,i)=>{const base=(260+Math.sin(i/1.6)*70+i*8)*(0.88+r()*.25),by={};let a=0,p=0;
+    BIZ.forEach(k=>{const on=st.biz==='ALL'||st.biz===k,n=on?Math.round(base*SH[k]):0,pr=Math.round(n*(.84+r()*.12));by[k]={applications:n,processed:pr};a+=n;p+=pr});
+    return{month:m,applications:a,processed:p,by_business:by}})}
 function regionData(total){const names=MAP.map(m=>m.region),r=rnd(11);
   const w=names.map((n,i)=>({region:n,w:Math.pow(r(),3.2)*(n.includes('武汉')?4:n.includes('宜昌')||n.includes('襄阳')?2.4:1)}));
   const sw=w.reduce((s,x)=>s+x.w,0),hubei=total*.88;
-  const rows=w.map(x=>{const a=Math.round(hubei*x.w/sw);return{region:x.region,applications:a,success:Math.round(a*.9)}}).filter(x=>x.applications>0).sort((a,b)=>b.applications-a.applications);
+  const rows=w.map(x=>{const a=Math.round(hubei*x.w/sw);return{region:x.region,applications:a,processed:Math.round(a*.9)}}).filter(x=>x.applications>0).sort((a,b)=>b.applications-a.applications);
   return{rows,other:Math.round(total*.07),unresolved:Math.round(total*.05)}}
 const INDS=[['制造业',.21,.62],['批发和零售业',.17,.6],['农、林、牧、渔业',.12,.55],['建筑业',.09,.5],['交通运输、仓储和邮政业',.08,.48],['租赁和商务服务业',.07,.45],['信息传输、软件和信息技术服务业',.06,.4],['科学研究和技术服务业',.04,.38],['住宿和餐饮业',.03,.36],['居民服务、修理和其他服务业',.02,.3]];
-function industryData(total){const known=Math.round(total*.784),rows=INDS.map(([n,s,c])=>{const a=Math.round(known*s/.99);return{name:n,applications:a,companies:Math.round(a*c),success:Math.round(a*.88)}});
+function industryData(total){const known=Math.round(total*.784),rows=INDS.map(([n,s,c])=>{const a=Math.round(known*s/.99);return{name:n,applications:a,companies:Math.round(a*c),processed:Math.round(a*.88)}});
   return{rows,known:rows.reduce((s,x)=>s+x.applications,0),total}}
 const bizText=()=>st.biz==='ALL'?'全部业务':NAME[st.biz];
 const rangeText=()=>`${st.from} 至 ${st.to}`;
@@ -209,19 +212,23 @@ function overview(){
     <article class="kpi"><h4>审核覆盖</h4><div class="num">${(aud/apps*100).toFixed(1)}<small>%</small></div><div class="bar"><i style="width:${aud/apps*100}%"></i></div><div class="sub">已审核 <b>${fmt(aud)}</b> · 未审核 <b>${fmt(apps-aud)}</b><br>待核验 <b>${sum('unverified')}</b> · 需复审 <b>${sum('reaudit')}</b></div></article>
   </div>
   <div class="sec"><div class="sec-h"><h3>分业务明细</h3><span>全量数据</span></div>
-  <table class="t"><thead><tr><th>业务</th><th>申请量</th><th class="r">已处理占比</th><th class="r">日均申请</th><th class="r">审核覆盖</th><th class="r">高风险</th><th class="r">待核验</th></tr></thead><tbody>
-  ${OVER.map(r=>`<tr><td><span class="dot" style="background:${COL[r.k]}"></span>${NAME[r.k]}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/Math.max(...OVER.map(x=>x.applications))*100}%;background:${COL[r.k]}"></i></div><b>${fmt(r.applications)}</b></div></td><td class="r">${(r.completed/r.applications*100).toFixed(1)}%</td><td class="r">${r.daily.toFixed(2)}</td><td class="r">${(r.audited/r.applications*100).toFixed(1)}%</td><td class="r"><span class="pill ${r.high?'red':'gray'}">${r.high}</span></td><td class="r"><span class="pill ${r.unverified?'amber':'gray'}">${r.unverified}</span></td></tr>`).join('')}
+  <table class="t"><thead><tr><th>业务</th><th>申请量</th><th class="r">已处理占比</th><th class="r">今日申请</th><th class="r">审核覆盖</th><th class="r">高风险</th><th class="r">待核验</th></tr></thead><tbody>
+  ${OVER.map(r=>`<tr><td><span class="dot" style="background:${COL[r.k]}"></span>${NAME[r.k]}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/Math.max(...OVER.map(x=>x.applications))*100}%;background:${COL[r.k]}"></i></div><b>${fmt(r.applications)}</b></div></td><td class="r">${(r.completed/r.applications*100).toFixed(1)}%</td><td class="r">${r.today}</td><td class="r">${(r.audited/r.applications*100).toFixed(1)}%</td><td class="r"><span class="pill ${r.high?'red':'gray'}">${r.high}</span></td><td class="r"><span class="pill ${r.unverified?'amber':'gray'}">${r.unverified}</span></td></tr>`).join('')}
   </tbody></table>
   <p class="note">统计范围：全量业务申请（六种业务状态，按申请单去重）。高风险取每张申请单最新一次完成的审核，优先采用有效人工结论；未审核、待核验不视为无明显风险。</p></div>`;
 }
 function trend(){
-  const rows=trendData(),A=rows.reduce((s,r)=>s+r.applications,0),S=rows.reduce((s,r)=>s+r.success,0),peak=rows.reduce((a,b)=>b.applications>a.applications?b:a,rows[0]);
-  const W=900,H=300,L=44,B=34,T=14,plot=H-B-T,max=Math.max(...rows.map(r=>r.applications)),nice=Math.ceil(max/100)*100,step=(W-L-10)/rows.length;
+  const rows=trendData(),all=st.biz==='ALL',series=all?BIZ:[st.biz];
+  const A=rows.reduce((s,r)=>s+r.applications,0),S=rows.reduce((s,r)=>s+r.processed,0),peak=rows.reduce((a,b)=>b.applications>a.applications?b:a,rows[0]);
+  const W=900,H=300,L=44,B=34,T=14,plot=H-B-T,max=Math.max(1,...rows.map(r=>r.applications)),nice=Math.ceil(max/100)*100,step=(W-L-10)/rows.length;
   const grid=[0,1,2,3,4].map(i=>{const y=T+plot*i/4;return `<line x1="${L}" x2="${W-6}" y1="${y}" y2="${y}" stroke="#eef1f5"/><text x="${L-8}" y="${y+4}" text-anchor="end">${Math.round(nice*(1-i/4))}</text>`}).join('');
-  const bars=rows.map((r,i)=>{const w=Math.min(18,step*.3),x=L+i*step+step/2-w-1.5,a=plot*r.applications/nice,b=plot*r.success/nice;
-    return `<g class="grp" data-tip="${r.month}|申请 ${r.applications} 张|成功办理 ${r.success} 张"><rect x="${L+i*step}" y="${T}" width="${step}" height="${plot}" fill="transparent"/><rect x="${x}" y="${T+plot-a}" width="${w}" height="${a}" rx="3" fill="#2f62d9"/><rect x="${x+w+3}" y="${T+plot-b}" width="${w}" height="${b}" rx="3" fill="#9fb9ef"/><text x="${L+i*step+step/2}" y="${H-12}" text-anchor="middle">${rows.length>14?r.month.slice(5)+'月':r.month}</text></g>`}).join('');
-  return `<div class="summary"><div><small>申请量</small><b>${fmt(A)}<span>张</span></b></div><div><small>成功办理</small><b>${fmt(S)}<span>张 · ${(S/A*100).toFixed(1)}%</span></b></div><div><small>申请最多的月份</small><b>${peak.month}<span>${peak.applications} 张</span></b></div></div>
-  <div class="chartbox" id="cb"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="按月业务申请量与成功办理量">${grid}${bars}</svg><div class="tip" id="tip"></div><div class="lg"><span><i style="background:#2f62d9"></i>申请量</span><span><i style="background:#9fb9ef"></i>成功办理（已处理 + 制卡中）</span></div></div>`;
+  const stack=(r,x,w,metric,op)=>{let y=T+plot;return series.map(k=>{const h=plot*r.by_business[k][metric]/nice;y-=h;return h?`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${COL[k]}" opacity="${op}" ${all?'stroke="#fff" stroke-width=".6"':''}/>`:''}).join('')};
+  const bars=rows.map((r,i)=>{const w=Math.min(18,step*.3),x=L+i*step+step/2-w-1.5;
+    const tip=`${r.month}|申请 ${r.applications} 张${all?'（'+BIZ.map(k=>NAME[k]+' '+r.by_business[k].applications).join('、')+'）':''}|已处理 ${r.processed} 张`;
+    return `<g class="grp" data-tip="${tip}"><rect x="${L+i*step}" y="${T}" width="${step}" height="${plot}" fill="transparent"/>${stack(r,x,w,'applications',1)}${stack(r,x+w+3,w,'processed',.5)}<text x="${L+i*step+step/2}" y="${H-12}" text-anchor="middle">${r.month}</text></g>`}).join('');
+  const base=all?'#175cd3':COL[st.biz];
+  return `<div class="summary"><div><small>申请量</small><b>${fmt(A)}<span>张</span></b></div><div><small>已处理</small><b>${fmt(S)}<span>张 · ${(S/A*100).toFixed(1)}%</span></b></div><div><small>申请最多的月份</small><b>${peak.month}<span>${peak.applications} 张</span></b></div></div>
+  <div class="chartbox" id="cb"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="按月业务申请量与已处理量，全部业务时按业务类型着色">${grid}${bars}</svg><div class="tip" id="tip"></div><div class="lg"><span><i style="background:${base}"></i>申请量</span><span><i style="background:${base};opacity:.5"></i>已处理（浅色）</span>${all?BIZ.map(k=>`<span><i style="background:${COL[k]}"></i>${NAME[k]}</span>`).join(''):''}</div></div>`;
 }
 function region(){
   const total=trendData().reduce((s,r)=>s+r.applications,0),d=regionData(total),max=d.rows[0].applications,by=new Map(d.rows.map(r=>[r.region,r]));
@@ -237,8 +244,8 @@ function region(){
 function industry(){
   const total=trendData().reduce((s,r)=>s+r.applications,0),d=industryData(total),max=d.rows[0].applications,unknown=d.total-d.known,rate=d.known/d.total*100;
   return `<div class="cov"><div><div class="big">${rate.toFixed(1)}<small>%</small></div></div><div class="meter"><span>行业资料覆盖</span><div class="bar"><i style="width:${rate}%"></i></div></div><div class="facts"><span>已识别<b>${fmt(d.known)} 单</b></span><span>待补齐<b>${fmt(unknown)} 单</b></span></div></div>
-  <table class="t"><thead><tr><th>国标行业门类</th><th>申请量 / 占比</th><th class="r">企业数</th><th class="r">成功办理</th></tr></thead><tbody>
-  ${d.rows.map(r=>`<tr><td>${esc(r.name)}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/max*100}%"></i></div><b>${fmt(r.applications)}</b><span style="color:var(--faint);font-size:12px;min-width:48px;text-align:right">${(r.applications/d.total*100).toFixed(2)}%</span></div></td><td class="r">${fmt(r.companies)} 家</td><td class="r">${fmt(r.success)}</td></tr>`).join('')}
+  <table class="t"><thead><tr><th>国标行业门类</th><th>申请量 / 占比</th><th class="r">企业数</th><th class="r">已处理</th></tr></thead><tbody>
+  ${d.rows.map(r=>`<tr><td>${esc(r.name)}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/max*100}%"></i></div><b>${fmt(r.applications)}</b><span style="color:var(--faint);font-size:12px;min-width:48px;text-align:right">${(r.applications/d.total*100).toFixed(2)}%</span></div></td><td class="r">${fmt(r.companies)} 家</td><td class="r">${fmt(r.processed)}</td></tr>`).join('')}
   </tbody></table>
   <p class="note">占比以当前筛选的 ${fmt(d.total)} 单申请为分母（含行业待补齐）；企业按统一社会信用代码去重。行业来自审核时保存的企查查资料，此页面只读取本地数据，最近采集 2026-12-05 09:12。</p>`;
 }
@@ -266,7 +273,7 @@ $('#body').addEventListener('pointermove',e=>{
   const tip=$('#tip');if(!tip)return;
   const g=e.target.closest('[data-tip]'),p=e.target.closest('path[data-r]');
   let html='';if(g)html=g.dataset.tip.split('|').map((x,i)=>i?x:`<b>${x}</b>`).join('<br>');
-  else if(p){const d=regionData(trendData().reduce((s,r)=>s+r.applications,0)).rows.find(x=>x.region===p.dataset.r);html=`<b>${p.dataset.r.replace('湖北省','')}</b><br>申请 ${d?d.applications:0} 张<br>成功办理 ${d?d.success:0} 张`}
+  else if(p){const d=regionData(trendData().reduce((s,r)=>s+r.applications,0)).rows.find(x=>x.region===p.dataset.r);html=`<b>${p.dataset.r.replace('湖北省','')}</b><br>申请 ${d?d.applications:0} 张<br>已处理 ${d?d.processed:0} 张`}
   if(!html){tip.classList.remove('on');return}
   const box=tip.parentElement.getBoundingClientRect();tip.innerHTML=html;tip.classList.add('on');
   tip.style.left=Math.min(e.clientX-box.left+14,box.width-150)+'px';tip.style.top=(e.clientY-box.top+14)+'px'});

@@ -74,9 +74,9 @@
 
 ### 3.1 快闪型企业
 
-**起始时间**：企业**最新一次**新办成功办理的申请时间。
+**起始时间**：企业**最新一次**新办办卡的申请时间。
 
-- 范围：`business_type='NEW'` 且状态在 `card_success_statuses`（默认 `已处理`、`制卡中`，与现有「成功办理」口径一致）。
+- 范围：`business_type='NEW'` 且状态在 `new_card_statuses`（默认 `已处理`、`制卡中`）。`制卡中` 只有新办业务才有，所以这个口径**只用于快闪起始时间**；业务分析里已经没有「成功办理」，只按状态「已处理」统计（见第 7 章）。是否应把 `制卡中` 算作已办卡见第 13 章 Q9。
 - 企业按统一社会信用代码归并。企业先申请法人卡、后申请操作员卡时，取较晚的一次（444 家企业有多张申请单）。
 - 按**日期**计算，不使用时分秒。
 
@@ -126,7 +126,7 @@
 | --- | --- | --- |
 | `flash_since` | 近 12 个月起点 | 分析起点：起始时间不早于该日期的企业才进入分析 |
 | `flash_threshold_days` | 180 | 阈值，天（严格小于）。180 沿用旧设计文档中规则 R009 的阈值 |
-| `card_success_statuses` | `["已处理","制卡中"]` | 哪些新办状态算「办成」 |
+| `new_card_statuses` | `["已处理","制卡中"]` | 哪些新办状态算「已办卡」（仅用于快闪起始时间） |
 | `cancel_statuses` | `["已处理"]` | 哪些注销单状态算「已注销」；受理中等只在详情里提示，不参与判定 |
 | `cancel_time_fallback` | `APPLICATION_TIME` | 缺注销卡时间时的回退：`APPLICATION_TIME` 或 `NONE` |
 | `cancel_match_mode` | `AUTO` | 见上 |
@@ -198,7 +198,7 @@ CREATE TABLE IF NOT EXISTS risk_refresh_state (
 CREATE TABLE IF NOT EXISTS company_card_timeline (
   credit_code            TEXT PRIMARY KEY,
   company_name           TEXT NOT NULL DEFAULT '',
-  first_apply_at         TEXT NOT NULL,      -- 最早一次新办成功办理的申请时间
+  first_apply_at         TEXT NOT NULL,      -- 最早一次新办办卡的申请时间
   latest_apply_at        TEXT NOT NULL,      -- 最新一次 = 快闪起始时间
   latest_application_no  TEXT NOT NULL,
   latest_card_types      TEXT NOT NULL DEFAULT '',   -- 如 'LEGAL,OPERATOR'
@@ -280,7 +280,7 @@ CREATE INDEX IF NOT EXISTS idx_taf_credit ON three_anomaly_facts(credit_code);
 
 ### 5.1 `company_card_timeline`
 
-来源：业务库 `applications`（`business_type='NEW'`，`status IN card_success_statuses`，`credit_code<>''`）。
+来源：业务库 `applications`（`business_type='NEW'`，`status IN new_card_statuses`，`credit_code<>''`）。
 
 ```
 对每个 credit_code：
@@ -345,7 +345,7 @@ fetched_at      = profile_fetched_at
 
 | 衍生表 | 指纹 |
 | --- | --- |
-| `company_card_timeline`、`company_cancellations` | 业务库 `business_state.revision` + 当前 `card_success_statuses` / `cancel_*` 设置的哈希 |
+| `company_card_timeline`、`company_cancellations` | 业务库 `business_state.revision` + 当前 `new_card_statuses` / `cancel_*` 设置的哈希 |
 | `enterprise_status_facts` | `enterprise_profiles` 的 `COUNT(*)`、`MAX(last_attempt_at)` |
 | `three_anomaly_facts` | 不需要指纹（入库时增量维护 + 一次回填） |
 
@@ -494,7 +494,16 @@ application_time_counts(business_type, statuses, date_from, date_to) -> int
 
 ## 7. 业务分析部分（重构）
 
-沿用 `preview/analytics-proposal.html` 已确认的方案，并做一处调整：**「高风险」「审核覆盖」「待核验」「需复审」从业务总览中移走**，改放风险总览。业务总览保留：申请总量（堆叠色条）、已处理占比、成功办理、日均申请，以及「分业务明细」表。
+沿用 `preview/analytics-proposal.html` 的结构，并采用 **2026-12-07 的口径更正**（已在项目代码中落地）：
+
+1. **去掉「成功办理」（已处理 + 制卡中）。** `制卡中` 只有新办业务才有，其他业务没有，跨业务合并没有意义。统一只按申请单状态「已处理」统计。
+2. **「日均申请」改为「今日申请」。** 只统计今天（北京时间）申请时间落在当天的申请单（六种业务状态），按业务拆分；不受趋势筛选影响。日均没有意义，不再提供。
+3. **趋势**：每月两根柱，申请量与「已处理」（浅色）。选「全部业务」时，每根柱按四个业务堆叠着色：新办蓝 `#175cd3`、补办青 `#0b9488`、注销橙 `#d98b23`、变更紫 `#8b62c7`（与总览数字、构成环使用同一套颜色）；选单一业务时只用该业务的颜色。
+4. **行业、地区**里原来的「成功办理」列与提示一律改为「已处理」。
+
+业务总览保留：申请总量（四色堆叠条）、已处理（数量与占比）、今日申请（按业务拆分），以及「分业务明细」表（业务、申请量、已处理、已处理占比、今日申请）。**「高风险」「审核覆盖」「待核验」「需复审」从业务总览中移走**，改放风险总览。
+
+接口字段变化（`/api/analytics`，后端已实现）：`overview[].success`、`daily_average`、`days` 删除，新增 `today_applications`；`trend[]`、`regions[]`、`other_provinces`、`unresolved_region`、`industries[]`、`totals` 里的 `success` 统一改名为 `processed`（仅「已处理」）；`trend[]` 新增 `by_business`（四个业务各自的 `applications` 与 `processed`，各业务之和等于当月总数）；`definitions` 里 `success_statuses` 换成 `processed_status`，`daily_average` 换成 `today_applications`。
 
 后端可先不动（`/api/analytics` 继续返回完整数据）。前述分析中提出的后端瘦身（去掉 `composition`、`definitions`，按 `view` 参数分视图返回，报告接口复用统计结果）作为**独立的可选任务**，不阻塞风险分析。
 
@@ -666,6 +675,7 @@ CREATE TABLE IF NOT EXISTS enterprise_check_job_items (
 | Q6 | 三异补查是否需要？口径怎么定？ | 见第 8 章，会改变「审核时」的定义 | 第一版不做，待用户决定 |
 | Q7 | 是否需要把「吊销」也纳入快闪？ | 目前明确只算「注销」 | 默认不纳入，仅展示 |
 | Q8 | 默认「分析起点」用「近 12 个月」还是固定日期？ | 决定初次打开页面看到的内容 | 默认近 12 个月，可保存为默认 |
+| Q9 | 快闪起始时间里，`制卡中`（卡还在制作）是否算「已办卡」？ | 决定 `new_card_statuses` 的默认值；默认含 `已处理` 与 `制卡中` | 与业务方确认；若不算，改为只含 `已处理` |
 
 ---
 

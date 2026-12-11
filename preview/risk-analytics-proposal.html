@@ -205,18 +205,22 @@ function cname(r){return CITY[Math.floor(r()*CITY.length)]+BR[Math.floor(r()*BR.
 function ccode(r){const A='0123456789ABCDEFGHJKLMNPQRTUWXY';let s='91420'+String(100000+Math.floor(r()*899999)).slice(0,5)+'MA';while(s.length<18)s+=A[Math.floor(r()*A.length)];return s.slice(0,18)}
 function appNo(r,d){return 'G6'+iso(d).slice(2,4)+iso(d).slice(5,7)+iso(d).slice(8,10)+String(100000+Math.floor(r()*899999))}
 /* ============ 业务分析 mock（沿用上一版方案） ============ */
-const COL={NEW:'#2f62d9',REPLACE:'#6f96ec',CANCEL:'#a9c0f3',CHANGE:'#cdd6e4'},NAME={NEW:'新办',REPLACE:'补办',CANCEL:'注销',CHANGE:'变更'};
+const COL={NEW:'#175cd3',REPLACE:'#0b9488',CANCEL:'#d98b23',CHANGE:'#8b62c7'},BIZ=['NEW','REPLACE','CANCEL','CHANGE'],NAME={NEW:'新办',REPLACE:'补办',CANCEL:'注销',CHANGE:'变更'};
 const OVER=[
- {k:'NEW',applications:3214,completed:2968,success:3102,daily:8.81,audited:2210,high:186,unverified:94,reaudit:41,human:122},
- {k:'REPLACE',applications:486,completed:431,success:470,daily:1.33,audited:262,high:9,unverified:14,reaudit:6,human:8},
- {k:'CANCEL',applications:192,completed:181,success:188,daily:0.53,audited:96,high:3,unverified:5,reaudit:2,human:3},
- {k:'CHANGE',applications:301,completed:274,success:292,daily:0.82,audited:148,high:7,unverified:9,reaudit:3,human:5}];
+ {k:'NEW',applications:3214,completed:2968,today:12,audited:2210,high:186,unverified:94,reaudit:41,human:122},
+ {k:'REPLACE',applications:486,completed:431,today:3,audited:262,high:9,unverified:14,reaudit:6,human:8},
+ {k:'CANCEL',applications:192,completed:181,today:1,audited:96,high:3,unverified:5,reaudit:2,human:3},
+ {k:'CHANGE',applications:301,completed:274,today:0,audited:148,high:7,unverified:9,reaudit:3,human:5}];
 const sum=k=>OVER.reduce((s,r)=>s+r[k],0);
 const FACTOR={ALL:1,NEW:.766,REPLACE:.116,CANCEL:.046,CHANGE:.072};
 const NAMEOF=new Map(MAP.map(m=>[m.region,m.name])),parentOf=r=>r.replace(/^湖北省/,'').replace(NAMEOF.get(r)||'','');
-function bizTrend(){const ms=monthsBetween(D(st.biz.from),D(st.biz.to)),r=rnd(7);return ms.map((m,i)=>{const a=Math.round((260+Math.sin(i/1.6)*70+i*8)*FACTOR[st.biz.type]*(0.88+r()*.25));return{month:m,applications:a,success:Math.round(a*(.86+r()*.1))}})}
+const SHARE={NEW:.766,REPLACE:.116,CANCEL:.046,CHANGE:.072};
+function bizTrend(){const ms=monthsBetween(D(st.biz.from),D(st.biz.to)),r=rnd(7);
+  return ms.map((m,i)=>{const base=(260+Math.sin(i/1.6)*70+i*8)*(0.88+r()*.25),by={};let a=0,p=0;
+    BIZ.forEach(k=>{const on=st.biz.type==='ALL'||st.biz.type===k,n=on?Math.round(base*SHARE[k]):0,pr=Math.round(n*(.84+r()*.12));by[k]={applications:n,processed:pr};a+=n;p+=pr});
+    return{month:m,applications:a,processed:p,by_business:by}})}
 function regionData(total){const r=rnd(11);const w=MAP.map(m=>({region:m.region,w:Math.pow(r(),3.2)*(m.region.includes('武汉')?4:m.region.includes('宜昌')||m.region.includes('襄阳')?2.4:1)}));const sw=w.reduce((s,x)=>s+x.w,0);
-  return{rows:w.map(x=>{const a=Math.round(total*.88*x.w/sw);return{region:x.region,applications:a,success:Math.round(a*.9)}}).filter(x=>x.applications>0).sort((a,b)=>b.applications-a.applications),other:Math.round(total*.07),unresolved:Math.round(total*.05)}}
+  return{rows:w.map(x=>{const a=Math.round(total*.88*x.w/sw);return{region:x.region,applications:a,processed:Math.round(a*.9)}}).filter(x=>x.applications>0).sort((a,b)=>b.applications-a.applications),other:Math.round(total*.07),unresolved:Math.round(total*.05)}}
 const INDS=[['制造业',.21,.62],['批发和零售业',.17,.6],['农、林、牧、渔业',.12,.55],['建筑业',.09,.5],['交通运输、仓储和邮政业',.08,.48],['租赁和商务服务业',.07,.45],['信息传输、软件和信息技术服务业',.06,.4],['科学研究和技术服务业',.04,.38],['住宿和餐饮业',.03,.36],['居民服务、修理和其他服务业',.02,.3]];
 /* ============ 快闪型企业 mock（客户端按参数重新计算，演示阈值/起点联动） ============ */
 const CO=(()=>{const r=rnd(101),out=[];
@@ -291,26 +295,29 @@ const st={part:'biz',tab:{biz:'overview',risk:'roverview'},
   tri:{from:'2026-01-01',to:'2026-12-07',range:'ytd',mode:'app',types:new Set(),q:'',page:1}};
 /* ---------- biz views ---------- */
 function bizOverview(){
-  const apps=sum('applications'),done=sum('completed'),succ=sum('success');
+  const apps=sum('applications'),done=sum('completed'),todayAll=sum('today');
   const stack=OVER.map(r=>`<i style="width:${r.applications/apps*100}%;background:${COL[r.k]}" title="${NAME[r.k]} ${fmt(r.applications)}"></i>`).join('');
   const lg=OVER.map(r=>`<span><i style="background:${COL[r.k]}"></i>${NAME[r.k]} <b>${pct(r.applications,apps)}%</b></span>`).join('');
-  const daily=OVER.reduce((s,r)=>s+r.daily,0);
-  return `<div class="kpis">
+  return `<div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
    <article class="kpi"><h4>申请总量</h4><div class="n">${fmt(apps)}<small>张</small></div><div class="stack">${stack}</div><div class="legend">${lg}</div></article>
-   <article class="kpi"><h4>已处理占比</h4><div class="n">${pct(done,apps)}<small>%</small></div><div class="bar"><i style="width:${done/apps*100}%"></i></div><div class="s">已处理 <b>${fmt(done)}</b> / ${fmt(apps)} 张</div></article>
-   <article class="kpi"><h4>成功办理</h4><div class="n">${fmt(succ)}<small>张</small></div><div class="bar"><i style="width:${succ/apps*100}%"></i></div><div class="s">已处理 + 制卡中 · 占 <b>${pct(succ,apps)}%</b></div></article>
-   <article class="kpi"><h4>日均申请</h4><div class="n">${daily.toFixed(2)}<small>张/天</small></div><div class="s">各业务首末申请日之间<br>（含零申请日）的平均值</div></article></div>
+   <article class="kpi"><h4>已处理</h4><div class="n">${fmt(done)}<small>张 · ${pct(done,apps)}%</small></div><div class="bar"><i style="width:${done/apps*100}%"></i></div><div class="s">申请单状态为「已处理」，占全部申请 <b>${pct(done,apps)}%</b></div></article>
+   <article class="kpi"><h4>今日申请</h4><div class="n">${fmt(todayAll)}<small>张</small></div><div class="legend" style="margin-top:12px">${OVER.map(r=>`<span><i style="background:${COL[r.k]}"></i>${NAME[r.k]} <b>${r.today}</b></span>`).join('')}</div><div class="s">今日（北京时间）新提交的申请</div></article></div>
   <div class="sec"><div class="sec-h"><h3>分业务明细</h3><span>全量数据</span></div>
-  <table class="t"><thead><tr><th>业务</th><th>申请量</th><th class="r">已处理占比</th><th class="r">成功办理</th><th class="r">日均申请</th></tr></thead><tbody>
-  ${OVER.map(r=>`<tr><td><span class="dot" style="background:${COL[r.k]}"></span>${NAME[r.k]}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/OVER[0].applications*100}%;background:${COL[r.k]}"></i></div><b>${fmt(r.applications)}</b></div></td><td class="r">${pct(r.completed,r.applications)}%</td><td class="r">${fmt(r.success)}</td><td class="r">${r.daily.toFixed(2)}</td></tr>`).join('')}</tbody></table>
-  <p class="note">统计范围：全量业务申请（六种业务状态，按申请单去重）。成功办理 = 已处理 + 制卡中。风险相关指标（高风险、审核覆盖、快闪型、三异）已移到「风险分析」。</p></div>`}
+  <table class="t"><thead><tr><th>业务</th><th>申请量</th><th class="r">已处理</th><th class="r">已处理占比</th><th class="r">今日申请</th></tr></thead><tbody>
+  ${OVER.map(r=>`<tr><td><span class="dot" style="background:${COL[r.k]}"></span>${NAME[r.k]}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/OVER[0].applications*100}%;background:${COL[r.k]}"></i></div><b>${fmt(r.applications)}</b></div></td><td class="r">${fmt(r.completed)}</td><td class="r">${pct(r.completed,r.applications)}%</td><td class="r">${r.today}</td></tr>`).join('')}</tbody></table>
+  <p class="note">统计范围：全量业务申请（六种业务状态，按申请单去重）。「已处理」按申请单状态统计；今日申请不受下方筛选影响。风险相关指标（高风险、审核覆盖、快闪型、三异）已移到「风险分析」。</p></div>`}
 function bizTrendView(){
-  const rows=bizTrend(),A=rows.reduce((s,r)=>s+r.applications,0),S=rows.reduce((s,r)=>s+r.success,0),peak=rows.reduce((a,b)=>b.applications>a.applications?b:a,rows[0]);
-  const W=900,H=300,L=44,B=34,T=14,plot=H-B-T,max=Math.max(...rows.map(r=>r.applications)),nice=Math.ceil(max/100)*100,step=(W-L-10)/rows.length;
+  const rows=bizTrend(),all=st.biz.type==='ALL',series=all?BIZ:[st.biz.type];
+  const A=rows.reduce((s,r)=>s+r.applications,0),S=rows.reduce((s,r)=>s+r.processed,0),peak=rows.reduce((a,b)=>b.applications>a.applications?b:a,rows[0]);
+  const W=900,H=300,L=44,B=34,T=14,plot=H-B-T,max=Math.max(1,...rows.map(r=>r.applications)),nice=Math.ceil(max/100)*100,step=(W-L-10)/rows.length;
   const grid=[0,1,2,3,4].map(i=>{const y=T+plot*i/4;return `<line x1="${L}" x2="${W-6}" y1="${y}" y2="${y}" stroke="#eef1f5"/><text x="${L-8}" y="${y+4}" text-anchor="end">${Math.round(nice*(1-i/4))}</text>`}).join('');
-  const bars=rows.map((r,i)=>{const w=Math.min(18,step*.3),x=L+i*step+step/2-w-1.5,a=plot*r.applications/nice,b=plot*r.success/nice;return `<g class="g" data-tip="${r.month}|申请 ${r.applications} 张|成功办理 ${r.success} 张"><rect x="${L+i*step}" y="${T}" width="${step}" height="${plot}" fill="transparent"/><rect x="${x}" y="${T+plot-a}" width="${w}" height="${a}" rx="3" fill="#2f62d9"/><rect x="${x+w+3}" y="${T+plot-b}" width="${w}" height="${b}" rx="3" fill="#9fb9ef"/><text x="${L+i*step+step/2}" y="${H-12}" text-anchor="middle">${r.month}</text></g>`}).join('');
-  return `<div class="summary"><div><small>申请量</small><b>${fmt(A)}<span>张</span></b></div><div><small>成功办理</small><b>${fmt(S)}<span>张 · ${pct(S,A)}%</span></b></div><div><small>申请最多的月份</small><b>${peak.month}<span>${peak.applications} 张</span></b></div></div>
-  <div class="box chartbox" id="cb"><svg viewBox="0 0 ${W} ${H}" style="height:300px">${grid}${bars}</svg><div class="tip" id="tip"></div><div class="lg"><span><i style="background:#2f62d9"></i>申请量</span><span><i style="background:#9fb9ef"></i>成功办理（已处理 + 制卡中）</span></div></div>`}
+  const stack=(r,x,w,metric,op)=>{let y=T+plot;return series.map(k=>{const h=plot*r.by_business[k][metric]/nice;y-=h;return h?`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${COL[k]}" opacity="${op}" ${all?'stroke="#fff" stroke-width=".6"':''}/>`:''}).join('')};
+  const bars=rows.map((r,i)=>{const w=Math.min(18,step*.3),x=L+i*step+step/2-w-1.5;
+    const tip=`${r.month}|申请 ${r.applications} 张${all?'（'+BIZ.map(k=>NAME[k]+' '+r.by_business[k].applications).join('、')+'）':''}|已处理 ${r.processed} 张`;
+    return `<g class="g" data-tip="${tip}"><rect x="${L+i*step}" y="${T}" width="${step}" height="${plot}" fill="transparent"/>${stack(r,x,w,'applications',1)}${stack(r,x+w+3,w,'processed',.5)}<text x="${L+i*step+step/2}" y="${H-12}" text-anchor="middle">${r.month}</text></g>`}).join('');
+  const base=all?'#175cd3':COL[st.biz.type];
+  return `<div class="summary"><div><small>申请量</small><b>${fmt(A)}<span>张</span></b></div><div><small>已处理</small><b>${fmt(S)}<span>张 · ${pct(S,A)}%</span></b></div><div><small>申请最多的月份</small><b>${peak.month}<span>${peak.applications} 张</span></b></div></div>
+  <div class="box chartbox" id="cb"><svg viewBox="0 0 ${W} ${H}" style="height:300px">${grid}${bars}</svg><div class="tip" id="tip"></div><div class="lg"><span><i style="background:${base}"></i>申请量</span><span><i style="background:${base};opacity:.5"></i>已处理（浅色）</span>${all?'<span class="sepv"></span>'+BIZ.map(k=>`<span><i style="background:${COL[k]}"></i>${NAME[k]}</span>`).join(''):''}</div></div>`}
 function bizRegionView(){
   const total=bizTrend().reduce((s,r)=>s+r.applications,0),d=regionData(total),max=d.rows[0].applications,by=new Map(d.rows.map(r=>[r.region,r]));
   const paths=MAP.map(m=>{const v=by.get(m.region),t=v?Math.sqrt(v.applications/max):0,c=v?`hsl(221 ${55+t*20}% ${92-t*46}%)`:'#edf1f6';return `<path d="${m.d}" fill="${c}" data-r="${esc(m.region)}" class="${st.biz.hl===m.region?'hl':''}"/>`}).join('');
@@ -319,9 +326,9 @@ function bizRegionView(){
   <div class="rank"><div class="rank-h"><span>地区排名（精确到区）</span><span>申请量</span></div><div class="rank-body">${list.map((r,i)=>`<div class="rk ${st.biz.hl===r.region?'hl':''}" data-r="${esc(r.region)}"><span class="n ${i<3?'top':''}">${i+1}</span><div class="nm"><span><em>${esc(parentOf(r.region))}</em>${esc(NAMEOF.get(r.region)||r.region)}</span><div class="bar"><i style="width:${r.applications/max*100}%"></i></div></div><span class="v">${r.applications}</span></div>`).join('')}</div>${d.rows.length>10?`<button class="more" id="more">${st.biz.all?'收起':`查看全部 ${d.rows.length} 个地区`}</button>`:''}</div></div>
   <p class="note">另有其他省份 <b>${d.other}</b> 张、地区待识别 <b>${d.unresolved}</b> 张未计入地图。</p>`}
 function bizIndustryView(){
-  const total=bizTrend().reduce((s,r)=>s+r.applications,0),known=Math.round(total*.784),rows=INDS.map(([n,s,c])=>{const a=Math.round(known*s/.99);return{name:n,applications:a,companies:Math.round(a*c),success:Math.round(a*.88)}}),kn=rows.reduce((s,x)=>s+x.applications,0),max=rows[0].applications,rate=kn/total*100;
+  const total=bizTrend().reduce((s,r)=>s+r.applications,0),known=Math.round(total*.784),rows=INDS.map(([n,s,c])=>{const a=Math.round(known*s/.99);return{name:n,applications:a,companies:Math.round(a*c),processed:Math.round(a*.88)}}),kn=rows.reduce((s,x)=>s+x.applications,0),max=rows[0].applications,rate=kn/total*100;
   return `<div class="cc"><div class="big">${rate.toFixed(1)}<small>%</small></div><div class="cov" style="border:0;padding:0;margin:0;flex:1"><div class="meter"><span>行业资料覆盖</span><div class="bar"><i style="width:${rate}%"></i></div></div></div><div class="facts" style="display:flex;gap:20px;color:var(--faint)"><span>已识别<b style="color:var(--ink);margin-left:4px">${fmt(kn)} 单</b></span><span>待补齐<b style="color:var(--ink);margin-left:4px">${fmt(total-kn)} 单</b></span></div></div>
-  <table class="t"><thead><tr><th>国标行业门类</th><th>申请量 / 占比</th><th class="r">企业数</th><th class="r">成功办理</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.name)}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/max*100}%"></i></div><b>${fmt(r.applications)}</b><span class="s" style="min-width:52px;text-align:right;margin:0">${pct(r.applications,total,2)}%</span></div></td><td class="r">${fmt(r.companies)} 家</td><td class="r">${fmt(r.success)}</td></tr>`).join('')}</tbody></table>
+  <table class="t"><thead><tr><th>国标行业门类</th><th>申请量 / 占比</th><th class="r">企业数</th><th class="r">已处理</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.name)}</td><td><div class="cell-bar"><div class="bar"><i style="width:${r.applications/max*100}%"></i></div><b>${fmt(r.applications)}</b><span class="s" style="min-width:52px;text-align:right;margin:0">${pct(r.applications,total,2)}%</span></div></td><td class="r">${fmt(r.companies)} 家</td><td class="r">${fmt(r.processed)}</td></tr>`).join('')}</tbody></table>
   <p class="note">占比以当前筛选的 ${fmt(total)} 单申请为分母（含行业待补齐）；企业按统一社会信用代码去重。此页面只读取本地数据，不查询企查查。</p>`}
 /* ---------- risk: overview ---------- */
 function riskOverview(){

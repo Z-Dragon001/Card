@@ -1,5 +1,7 @@
 # 风险分析（快闪型企业 / 三异企业）实施计划
 
+> **实施状态（2026-12-07）：已实现，未提交。** 代码在 `src/card_audit/risk_analytics/`、`static/risk.js`；数据口径与获取方式见 `docs/风险分析数据获取说明.md`。与本计划的差异：① 模块合并为 schema/builders/three_anomaly/flash/service/enrichment/api，测试合并为 `test_risk_*.py`、`test_human_review_carry.py`；② 额外表 `application_daily_counts`（覆盖率分母）、`enterprise_check_jobs/items`，时间线增加 `first_application_no`；③ 新增 `/overview` 接口，三异默认范围为最近 365 天；④ 人工复核采用方案 B（命中签名一致才沿用，否则「待重新认定」）；⑤ 未做：风险报告按钮；Task 0（真实注销样本）仍待用户提供企业并同意调用。**2026-12-08 已补做 Task 8**：业务分析按预览重构为「总览 / 趋势 / 地区 / 行业」四个标签（`static/charts.js`），分析报告改为右侧抽屉。
+
 > **给执行智能体：** 先完整阅读 `docs/superpowers/specs/2026-12-07-risk-analytics-design.md`（以下简称「设计」）。本计划按任务拆分，用 `- [ ]` 跟踪。设计里的口径、表结构、接口示例是**需求**，不得自行改动；若发现与代码现状冲突，先停下来记录，不要擅自改口径。
 
 **Goal:** 在数据分析页面新增「风险分析」（风险总览、快闪型企业、三异企业），并把原业务分析整理为「业务分析」部分。
@@ -58,7 +60,7 @@
 **Interfaces:**
 - `ensure_schema(connection)`：创建设计 4.2 的六张表和索引，幂等。
 - `get_settings(connection) -> dict` / `save_settings(connection, values, updated_by)`：读写设计 3.1 的参数；读时用默认值补全；写时校验范围（`flash_threshold_days` 1–720；`flash_since` 为合法日期；`rate_min_coverage` 0–1；状态列表为非空字符串列表；`cancel_match_mode` ∈ `AUTO|COMPANY|STRICT`；`cancel_time_fallback` ∈ `APPLICATION_TIME|NONE`）。
-- `settings_hash(settings) -> str`：只取影响事实表构建的项（`card_success_statuses`、`cancel_statuses`、`cancel_time_fallback`）。
+- `settings_hash(settings) -> str`：只取影响事实表构建的项（`new_card_statuses`、`cancel_statuses`、`cancel_time_fallback`）。
 
 **Steps:**
 - [ ] 写失败测试：建表幂等（连续调用两次不报错）；默认设置完整；非法值抛 `ValueError`；`settings_hash` 对无关项不变。
@@ -160,14 +162,14 @@
 - Test: `tests/test_risk_builders.py`
 
 **Interfaces:**
-- `build_company_card_timeline(records, success_statuses) -> list[dict]`（设计 5.1；输入为 `ApplicationRecord` 列表，便于测试）
+- `build_company_card_timeline(records, card_statuses) -> list[dict]`（设计 5.1；输入为 `ApplicationRecord` 列表，便于测试）
 - `build_company_cancellations(records, settings) -> list[dict]`（设计 5.2）
 - `build_enterprise_status_facts(profiles) -> list[dict]`（设计 5.3；**复用** `enterprise_risk.py` 判断「注销」的正则，不要另写）
 - `RiskAnalyticsService.ensure_fresh()` / `rebuild(names=None)`：设计 5.5–5.6；重建在事务内整表替换，进程内锁防并发。
 
 **Steps:**
 - [ ] 失败测试：
-  - 时间线：同企业多申请单取最新；并列取申请单号较大；无信用代码 / 无申请时间的不参与；状态不在 `card_success_statuses` 的不参与；卡号合并法人卡与全部操作员卡。
+  - 时间线：同企业多申请单取最新；并列取申请单号较大；无信用代码 / 无申请时间的不参与；状态不在 `new_card_statuses` 的不参与；卡号合并法人卡与全部操作员卡。
   - 注销单：`cancel_card_at` 缺失按设置回退或不回退，`cancel_time_source` 正确。
   - 企业状态：「注销」「注销（简易注销）」→ 已注销；「吊销，未注销」「存续」「注销申请中」→ 否；`RevokeInfo` 缺失 / `None` / 非字典 / 日期多种格式（`2026-05-30`、`2026-05-30 00:00:00`、空串、乱码）→ 规范化或按「日期缺失」，**不得抛异常**。
   - `ensure_fresh`：源数据指纹未变不重建；变化后重建；重建失败保留旧数据并记录原因。
@@ -220,7 +222,8 @@
 **Files:** `static/index.html`、`charts.js`、`workspace.css`；后端 `management_api.py` / `analytics.py` 为可选。
 
 **Steps:**
-- [ ] 按 `preview/analytics-proposal.html` 重构业务分析四个标签；业务总览去掉风险相关卡片与列（已移至风险总览）。
+- [ ] 按 `preview/risk-analytics-proposal.html`（业务分析部分）重构业务分析四个标签；业务总览去掉风险相关卡片与列（已移至风险总览）。
+- [ ] **口径已更正且后端、现有页面已落地（不要回退）**：不再有「成功办理」，只用「已处理」；「日均申请」改「今日申请」；趋势在「全部业务」下按四个业务着色。重构时沿用现有接口字段（见设计第 7 章末尾的字段变化），不要重新引入 `success`、`daily_average`。
 - [ ] 筛选条只在趋势 / 地区 / 行业显示；去掉「查询」按钮，日期与业务类型变化自动刷新（防抖）。
 - [ ] 地区页用排名替代整张长表；行业页覆盖率横幅替代侧栏与重复说明；报告改为右侧抽屉。
 - [ ] **可选后端瘦身**（单独提交、保持向后兼容）：`/api/analytics` 增加 `view` 参数；去掉 `composition`、`definitions`；报告接口复用同一次统计结果。改动前先确认前端不再读取这些字段。
